@@ -450,3 +450,27 @@ Nota de lectura: cerca de q = 1, η^{3/5} es muy plana, así que q_imp está mal
 - Nada sobre la calibración de σ, Σ ni del conformal bajo un cambio de la distribución de q.
 
 **Seguimiento:** `claude/LINEAS_FUTURAS_CBC_PE.md`, §8.
+
+### R.7. Adenda exploratoria (2-12-2026): descomposición exacta del sesgo de 𝓜 y predictor «solo-prior»
+
+**Qué se calcula (post hoc, no pre-registrado; no cambia ningún veredicto).** Con r = 𝓜/M_tot:
+- descomposición exacta: b(𝓜) = media[(M̂_tot − M_tot)·r̂] (parte M_tot) + media[M_tot·(r̂ − r)] (parte q);
+- predictor solo-prior: 𝓜_prior = M̂_tot·E_prior[r | M̂_tot], con el prior de masas de entrenamiento de cada red (uniforme por componente en [5, 90] para 5a-c32, [5, 125] para G4-R). Es lo que predeciría quien conociera M_tot pero nada de q.
+
+| modelo | grupo | n | M_tot medio | r verd / red / prior | b(𝓜) = parte M_tot + parte q | b solo-prior | RMSE(𝓜) red / solo-prior |
+|---|---|---|---|---|---|---|---|
+| 5a-c32 | B_𝓜+ | 1498 | 162,1 | 0,4342 / 0,4297 / 0,4320 | −4,01 = −3,30 − 0,71 | −3,68 | 6,34 / 5,84 |
+| 5a-c32 | B_Mt+ | 1515 | 162,0 | 0,4340 / 0,4298 / 0,4321 | −3,94 = −3,27 − 0,68 | −3,62 | 6,28 / 5,79 |
+| 5a-c32 | I | 23 167 | 95,9 | 0,3859 / 0,3881 / 0,3827 | +0,48 = +0,32 + 0,16 | +0,10 | 5,54 / 6,76 |
+| G4-R | B_𝓜+ | 1498 | 162,1 | 0,4342 / 0,4037 / 0,3980 | −7,67 = −2,73 − 4,94 | −8,47 | 9,86 / 10,59 |
+| G4-R | B_Mt+ | 1515 | 162,0 | 0,4340 / 0,4036 / 0,3980 | −7,63 = −2,71 − 4,92 | −8,42 | 9,81 / 10,52 |
+| G4-R | I | 23 167 | 95,9 | 0,3859 / 0,3845 / 0,3584 | +0,20 = +0,46 − 0,26 | −2,63 | 5,43 / 7,54 |
+
+**Lectura (descriptiva):**
+1. En 5a-c32, el **82 %** del sesgo de 𝓜 en el borde alto viene del sesgo de M_tot.
+2. El empeoramiento de H-RANGO en B_𝓜+ (−3,66 M☉) es entero de la parte de q (−4,23), compensado en parte por la de M_tot (+0,57).
+3. A masa alta, las dos redes se comportan como el predictor solo-prior dentro de la precisión de la aproximación (|b − b_solo-prior| ≤ 0,8 M☉; RMSE a ±9 %): no hay evidencia de que usen información sobre q allí.
+4. En el interior sí la usan: G4-R corrige el sesgo de −2,63 que daría su prior hasta +0,20, y el RMSE de las dos redes es un 18–28 % menor que el del solo-prior.
+5. Observación para revisar: en B_𝓜+, 5a-c32 tiene más RMSE de 𝓜 que el solo-prior construido con su propia M̂_tot (6,34 frente a 5,84). Es post hoc y en test; no se usa para decidir nada.
+
+**Limitación:** el solo-prior evalúa el prior en el punto M̂_tot y no promedia sobre la incertidumbre de M_tot (desigualdad de Jensen); diferencias de ~0,5 % en r no se interpretan. Nada de esto dice si la información sobre q está en X: eso lo dirán las posteriores de M13.11, que usan el mismo prior de masas que G3T.
