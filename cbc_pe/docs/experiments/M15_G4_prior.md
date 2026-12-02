@@ -373,3 +373,80 @@ son muestras i.i.d. del objetivo. Sí cambia qué filas coinciden en un lote, qu
   mismos δ, márgenes, bootstrap y reglas.
 - **5a-c32 frente a 5a:** descriptivo (efecto del muestreador), con D_g y su IC en los tres grupos de borde.
 - **Configuraciones:** `train_m15_G4R_c32_s123`, `train_m15_G4F_c32_s123` y `train_m14_5a_4aG3T_fullcov_c32_s123`.
+
+---
+
+## Resultado (evaluación del 27-11-2026; redactado el 30-11-2026)
+
+### R.1. Qué se ejecutó
+
+- **Notebook:** `notebooks/m15/M15_G4_evaluation.ipynb`, escrito antes de tener predicciones (commit bdb8fad, enmienda 3) y ejecutado una sola vez el 27-11-2026. Resumen en `results/M13_3/M15/M15_G4_evaluation_20261127T003956Z.json`.
+- **Modelos** (semilla 123, checkpoint `_final.pt`, predicción sobre el test de G3T, 30k filas, `idx_test` idéntico en los cuatro):
+  - 5a: `M14_5/M14_5a_4a_G3T_fullcov_s123` (referencia original, lotes aleatorios);
+  - 5a-c32: `M14_5a_4a_G3T_fullcov_c32_s123` (control de la enmienda 4);
+  - G4-R: `M15_G4R_c32_s123`;
+  - G4-F: `M15_G4F_c32_s123`.
+- **Cortes de los grupos:** recalculados en el notebook sobre G3T train; coinciden con los del paso 0 (diferencias ≤ 5·10⁻⁴).
+- La rama `M15_G4R_s123` (lotes aleatorios, 3 épocas, parada por E/S) no entra en la evaluación.
+
+### R.2. Veredictos (reglas de §5.2–§5.4)
+
+| hipótesis | grupo | comparación | D (M☉) | IC 95 % | δ | veredicto |
+|---|---|---|---|---|---|---|
+| H-RANGO | B_𝓜+ | G4-R frente a 5a-c32 | −3,662 | [−3,905; −3,434] | 2,040 | NO RELEVANTE |
+| H-RANGO | B_Mt+ | G4-R frente a 5a-c32 | +0,772 | [+0,423; +1,133] | 3,970 | NO RELEVANTE |
+| H-FORMA | B_𝓜− | G4-F frente a G4-R | +0,114 | [+0,063; +0,169] | 0,112 | RELEVANTE (en el límite) |
+
+- **H-RANGO: REFUTADA.** En B_𝓜+ el sesgo empeora: b = −4,010 (5a-c32) → −7,672 M☉ (G4-R).
+- **H-FORMA: APOYADA, en el límite,** con la advertencia de §5.1 (B_𝓜− apenas certificable). G4-F (+0,257) no mejora al control 5a-c32 (+0,214); corrige el empeoramiento de G4-R (+0,371).
+
+**Coste en el interior (§5.3):**
+
+| comparación | 𝓜 | M_tot | χ_eff |
+|---|---|---|---|
+| G4-R frente a 5a-c32 | −2,03 %, NO INFERIOR | +4,07 %, INFERIOR | +2,46 %, NO INFERIOR |
+| G4-F frente a G4-R | +3,88 %, INFERIOR | +5,92 %, INFERIOR | +5,48 %, INDETERMINADO |
+
+**Control del muestreador (enmienda 4, descriptivo):** 5a-c32 frente a 5a: D = +0,071 / +0,155 / −0,036 M☉ en los tres bordes; ΔRMSE del interior < 0,5 %. Despreciable.
+
+**Decisión:** G4 no se adopta. Según §6.6, no se entrenan más variantes de G4 sin un pre-registro nuevo.
+
+### R.3. Secundarias descriptivas (§5.5)
+
+- Curvas b(θ): en 𝓜, G4 se separa hacia abajo de forma continua a partir de 𝓜 ≈ 45 (≈ −3,7 M☉ en 𝓜 ≈ 70); en M_tot, G4 predice algo más alto en casi todo el rango; en χ_eff, G4 encoge más en los extremos.
+- MSE en el borde: G4-R ≈ 2,4 veces la referencia en B_𝓜+ (esperado según §5.5).
+- χ_eff en los bordes altos: sesgo ≈ −0,087 (referencias) frente a ≈ −0,008 (G4).
+- **No hechas** (no cambian la decisión): test propio de cada objetivo y eventos reales.
+
+### R.4. Análisis exploratorio posterior (30-11-2026; no pre-registrado)
+
+Relación de masas implícita en las predicciones, q_imp, obtenida invirtiendo 𝓜̂/M̂_tot = η^{3/5}, η = q/(1+q)². Medianas (test de G3T):
+
+| modelo | grupo | q verdadera | q implícita | b(M_tot) | b(𝓜) |
+|---|---|---|---|---|---|
+| 5a-c32 | B_𝓜+ | 0,911 | 0,802 | −7,80 | −4,01 |
+| 5a-c32 | B_Mt+ | 0,908 | 0,800 | −7,72 | −3,94 |
+| 5a-c32 | I | 0,520 | 0,514 | +0,75 | +0,48 |
+| G4-R | B_𝓜+ | 0,911 | 0,524 | −7,01 | −7,67 |
+| G4-R | B_Mt+ | 0,908 | 0,524 | −6,95 | −7,63 |
+| G4-R | I | 0,520 | 0,488 | +1,23 | +0,20 |
+| G4-F | B_𝓜+ | 0,911 | 0,543 | −5,55 | −6,65 |
+| G4-F | B_Mt+ | 0,908 | 0,542 | −5,49 | −6,61 |
+| G4-F | I | 0,520 | 0,486 | +1,33 | +0,24 |
+
+Nota de lectura: cerca de q = 1, η^{3/5} es muy plana, así que q_imp está mal condicionada. 0,911 → 0,802 equivale a solo −0,6 % en 𝓜/M_tot, mientras que 0,911 → 0,524 equivale a −5,8 %. El cambio de G4 es robusto; la diferencia entre 5a-c32 y la verdad, mucho menos.
+
+### R.5. Interpretación (hipótesis)
+
+1. **El sesgo de 𝓜 a masa alta no lo produce el corte del prior en 𝓜, sino la información insuficiente sobre q unida a lo que el prior dice de q a esa M_tot.** A masa alta, la señal fija sobre todo M_tot (fusión y ringdown); 𝓜 = M_tot·η^{3/5} se completa con la suposición del prior sobre q.
+2. **T_R coincide con G3T dentro de [5, 90]²; solo cambia el soporte.** Con M_tot ≈ 155, G3T impone q ≥ 0,72 (mediana del prior condicional ≈ 0,85) y T_R admite q ≥ 0,24 (mediana ≈ 0,53). La q implícita de G4-R (0,524) coincide con la mediana de su prior: la red no parece extraer información sobre q en esa región.
+3. **El efecto en M_tot y χ_eff es coherente con la misma degeneración** (hipótesis más débil): suponer q menor implica un espín final menor para la misma frecuencia de ringdown, lo que la red puede compensar con χ_eff mayor (el sesgo de χ_eff en los bordes altos casi desaparece).
+4. **El test de G3T favorece a los modelos entrenados con G3T a masa alta,** porque sus filas de 𝓜 alta tienen q ≈ 0,9, que es lo que impone el tope de 90. §5.5 ya anticipaba esto para el MSE; el pre-registro no anticipó que el sesgo de B_𝓜+ tuviera el mismo origen.
+
+### R.6. Qué no se puede concluir
+
+- Que la información sobre q esté ausente en X a masa alta: solo se ve que estas redes no la usan. Lo dirá la referencia bayesiana (M13.11), si su prior es comparable.
+- Qué modelo es mejor con eventos reales: depende de la distribución real de q a masa alta.
+- Nada sobre la calibración de σ, Σ ni del conformal bajo un cambio de la distribución de q.
+
+**Seguimiento:** `claude/LINEAS_FUTURAS_CBC_PE.md`, §8.
