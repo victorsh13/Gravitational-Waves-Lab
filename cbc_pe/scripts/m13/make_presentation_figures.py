@@ -1511,13 +1511,17 @@ def main():
     ap.add_argument('--out', type=Path, default=None,
                     help='output directory (default <DATA_ROOT>/results/M13_presentation/figures)')
     ap.add_argument('--overwrite', action='store_true', help='replace an existing figures directory content')
-    ap.add_argument('--set', dest='fig_set', choices=('m13', 'cpan_results', 'cpan_physics'), default='m13',
+    ap.add_argument('--set', dest='fig_set', choices=('m13', 'cpan_results', 'cpan_physics', 'tech_review'),
+                    default='m13',
                     help="'m13' (default): the figures of this file. 'cpan_results': F06-F12 + numbers.json of "
                          'scripts/m13/presentation/cpan_results_figures.py, written to a new run_<UTC> directory under '
                          '--out (default <DATA_ROOT>/results/presentation/cpan_2026); --overwrite is ignored. '
                          "'cpan_physics': F02-F05 + appendix A1-A5 of scripts/m13/presentation/cpan_physics_figures.py "
                          '(default --out <DATA_ROOT>/results/presentation/cpan_2026/physics); --only takes those IDs '
-                         'and --resume-run a run_<UTC> of that set')
+                         'and --resume-run a run_<UTC> of that set. '
+                         "'tech_review': F01-F25 of scripts/m13/presentation/tech_review_figures.py, written to a new "
+                         'run_<UTC> under --out (default <DATA_ROOT>/results/presentation/tech_review_2026); '
+                         'NOT_AVAILABLE figures (F05 without cartopy / ligo.skymap, F10) do not set the exit code')
     ap.add_argument('--only', default=None,
                     help="cpan_results only: comma-separated IDs to produce: groups F06-F12, output IDs (F09a, "
                          "F07_chi_eff, F12_main; their whole group is regenerated) and/or 'numbers', e.g. F11,F12")
@@ -1537,6 +1541,10 @@ def main():
     if args.fig_set == 'cpan_physics':
         from scripts.m13.presentation.cpan_physics_figures import run as run_phys
         run_phys(data_root, args.out, only=args.only.split(',') if args.only else None, resume_run=args.resume_run)
+        return
+    if args.fig_set == 'tech_review':
+        from scripts.m13.presentation.tech_review_figures import run as run_tech
+        run_tech(data_root, args.out)
         return
     out = args.out if args.out is not None else data_root / 'results' / 'M13_presentation' / 'figures'
     manifest_path = out / 'figures_manifest.json'
