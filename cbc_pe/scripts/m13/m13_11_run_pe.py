@@ -93,8 +93,11 @@ TEST_POSITIONS = (40, 43)  # amendment 5: first 3 of positions 41-60 of each reg
 
 
 def bank_rows(selection, n_per_regime):
-    """{regime: first n_per_regime row indices, in the order of selection.json}."""
-    return {name: [r["row_index"] for r in selection["rows"] if r["regime"] == name][:n_per_regime]
+    """{regime: first n_per_regime positions of each regime in selection.json, without the rows of the test of
+    amendment 5 (amendment 8.6: excluded from the analysis, so the bank does not run them)."""
+    test = {i for rows in test_rows(selection).values() for i in rows}
+    return {name: [i for i in [r["row_index"] for r in selection["rows"] if r["regime"] == name][:n_per_regime]
+                   if i not in test]
             for name in REGIME_ORDER}
 
 

@@ -93,3 +93,11 @@ Fija los puntos del análisis que el pre-registro dejaba abiertos:
 6. Completitud: intermedio con todas las filas del banco de 40 por régimen terminadas; final con las 60; en ambos casos se excluyen las filas del test de la enmienda 5.
 7. sampler_missed_mode = True: la PE de esa fila se repite una vez con nlive 1000 (resto igual); si persiste, la fila se excluye y se informa; con más de 2 filas excluidas en un régimen, ese régimen es no concluyente.
 8. El descriptivo Σ_ii frente a la varianza posterior se da para M14.5a y M14.5b.
+
+## Enmienda 9 (2-12-2026, antes de ejecutar el análisis intermedio y de ver resultados del banco)
+Aclara la completitud de la enmienda 8.6 (punto detectado al revisar el notebook):
+
+El banco de N por régimen son las N primeras posiciones de cada régimen en selection.json, sin las filas del test de la enmienda 5 (posiciones 41–43 de cada régimen y la fila más larga del régimen largo). Es la lectura literal de 8.6 y del plan del 6-11. La alternativa de completar hasta N filas analizables con posiciones posteriores no es aplicable al análisis final, porque la selección tiene exactamente 60 filas por régimen.
+Intermedio (N = 40): 40 filas analizables por régimen, o 39 en el largo si la fila más larga cae entre sus 40 primeras posiciones. Final (N = 60): 57 por régimen, o 56 en el largo.
+bank_rows del script y del notebook se cambian a la vez, de modo que el banco no ejecuta filas que el análisis excluye (~45 h de CPU). Los criterios y el análisis no cambian.
+La fila 419747 (régimen corto, primaria) tiene sampler_missed_mode (loglr en la verdad alineada 139,79 frente a 135,71 encontrado) y se repite con nlive 1000 según 8.7.
