@@ -101,3 +101,57 @@ El banco de N por régimen son las N primeras posiciones de cada régimen en sel
 Intermedio (N = 40): 40 filas analizables por régimen, o 39 en el largo si la fila más larga cae entre sus 40 primeras posiciones. Final (N = 60): 57 por régimen, o 56 en el largo.
 bank_rows del script y del notebook se cambian a la vez, de modo que el banco no ejecuta filas que el análisis excluye (~45 h de CPU). Los criterios y el análisis no cambian.
 La fila 419747 (régimen corto, primaria) tiene sampler_missed_mode (loglr en la verdad alineada 139,79 frente a 135,71 encontrado) y se repite con nlive 1000 según 8.7.
+
+## Resultado intermedio (análisis del 3-12-2026)
+
+Notebook `notebooks/m13/M13_11_analysis.ipynb` ejecutado con `MODE = "real"` y `N_PER_REGIME = 40`. Texto completo en su celda final («Lectura»); aquí, el resumen.
+
+### R.A. Validez del banco y de las puertas (verificado)
+
+- **Banco intermedio completo (enmiendas 8.6 y 9):** 40 / 40 / 39 filas (corto / medio / largo). La fila más larga (414223, test de la enmienda 5) está en la posición 21 del régimen largo y se excluye. Todas primarias; relbin máx |Δloglr| = 0,049.
+- **Modo perdido (8.7):** la 419747 (corto) tenía `sampler_missed_mode`; repetida con nlive 1000, persiste (loglr en la verdad 131,68 frente a 128,90 encontrado) y **se excluye**. Filas analizables: **39 / 40 / 39**. Ningún régimen no concluyente por exclusiones.
+- **Gate de cobertura: PASA.** χ_eff: 56/118 al 50 % (aceptación 45–73), 103/118 al 90 % (97–114). 𝓜: 50/118 y 100/118, **cerca del borde inferior**. Por régimen (descriptivo), 𝓜 al 90 %: 0,82 / 0,93 / 0,79.
+- **G-NET:** no válidas M_tot corta (las tres redes; 2,0–2,8 %) y 𝓜 corta en M14.5b (2,19 %), igual que el 20-11. La reproducción del gnet de la VM se comprueba con su misma aritmética float32 (corrección del 3-12; los veredictos salen de float64 y coinciden en las tres versiones).
+
+### R.B. Veredictos (red primaria 4a-G3T; R = MSE red / varianza posterior media; H = 1 − 1/√R; IC 95 %)
+
+| etiqueta | corto | medio | largo |
+|---|---|---|---|
+| 𝓜 | R 0,713 [0,524; 1,011]; H −0,18 [−0,38; 0,005] → **SIN MARGEN** | R 1,158 [0,802; 1,744]; H 0,07 [−0,12; 0,24] → no concluyente | R 11,27 [5,59; 45,3]; H 0,70 [0,58; 0,85] → **MARGEN RELEVANTE** |
+| χ_eff | R 1,014 [0,846; 1,241]; H 0,01 [−0,09; 0,10] → no concluyente | R 1,056 [0,908; 1,253]; H 0,03 [−0,05; 0,11] → no concluyente | R 3,04 [2,15; 4,48]; H 0,43 [0,32; 0,53] → **MARGEN RELEVANTE** |
+| M_tot (descriptivo) | 0,99 (G-NET no válida) | 1,36 [1,03; 1,84] | 3,88 [2,77; 5,87] |
+
+M14.5a y M14.5b dan los mismos veredictos (en M14.5b, 𝓜 corta es «no válida (G-NET)»). Global: solo descriptivo.
+
+### R.C. Secundarias (verificado)
+
+- **R emparejado** (MSE red / MSE de la media posterior, mismas 39–40 filas, señal ROM), 4a-G3T: 𝓜 0,58 / 1,36 / 1,64 [1,02; 5,41]; χ_eff 1,06 / 0,96 / 2,58 [1,36; 4,88]; M_tot 0,66 / 1,30 / 1,53. En 𝓜 largo: M14.5a 0,93 [0,54; 3,07]; M14.5b 1,35 [0,72; 3,83].
+- **Σ_ii predicha / varianza posterior** (mediana por fila): ≈ 1,0–1,1 en corto, 1,2–1,3 en medio; en largo, 𝓜 6,0 (5a) y 5,3 (5b), M_tot 2,0–2,4, χ_eff 2,2–2,6.
+
+### R.D. Comprobación descriptiva posterior (3-12): calibración fila a fila de la PE
+
+z = (media posterior − verdad)/σ posterior. Con una posterior calibrada, media de z² ≈ 1.
+
+| régimen | 𝓜 | M_tot | χ_eff |
+|---|---|---|---|
+| corto | 1,10 | 1,18 | 1,01 |
+| medio | 1,13 | 1,06 | 1,08 |
+| largo | 1,40 (1,00 sin las 3 mayores) | 0,78 | 1,10 |
+
+Ninguna fila con |z| > 3. En 𝓜 largo, 5 de 39 con |z| > 2 (≈ 2 esperadas): una ligera sobreconfianza, no un fallo sistemático.
+
+**Lectura:** las posteriores están calibradas. La gran diferencia entre R (11) y el R emparejado (1,6) en 𝓜 largo **no** se debe a una posterior demasiado estrecha. Hipótesis: es ruido de muestra pequeña con varianzas por fila muy desiguales (unas pocas filas con posterior ancha, p. ej. la 420172 con σ = 1,06 M☉ frente a 0,04–0,15 típicas, dominan tanto la varianza media como el MSE de la media posterior), más un numerador de red de solo 39 filas en el emparejado. Lo respalda que la propia red, con Σ calibrada (M14.5), estima una varianza ~5–6 veces la posterior en esas filas (mediana). Se mantiene R como medida pre-registrada; el margen en 𝓜 largo es real y grande (H típico ~0,6–0,7).
+
+Nota: en esa comprobación el cruce con la unión del ruido se evaluó en t = 6,0 s de los 8 s, pero la unión está en **t = 4,0 s** (inicio de la ventana final en 2,0 s + 2,0 s). Con los valores impresos, 2 de las 6 peores filas de 𝓜 largo cruzan la unión (414576, z = −2,16; 415347, z = −1,97). Con media de z² ≈ 1, el artefacto no afecta de forma apreciable a la calibración de la PE.
+
+### R.E. Interpretación (hipótesis)
+
+1. **Régimen corto (masa alta):** la red no tiene margen frente a la PE; incluso tiene menos error que la media posterior (R emparejado 0,58 [0,38; 0,79] en 𝓜). Eso indica que la PE no es exactamente el estimador bayesiano del generador: probablemente por el prior de distancia p(d) ∝ 1/d², que aproxima el SNR uniforme e independiente de las masas e introduce una relación falsa entre amplitud y masa. A masa alta, donde manda el prior (M15), ese desajuste pesa.
+2. **Régimen largo (masa baja):** la PE extrae mucha más información de fase que la red: ~3 veces menos error cuadrático en χ_eff y ~5–10 en 𝓜. Es coherente con M14.6 (los picos de un banco grueso de plantillas no capturan esa información).
+3. **Régimen medio:** no concluyente con 40 filas.
+
+### R.F. Consecuencias y siguiente paso
+
+- El margen de mejora de la red está en **las señales largas**, no en las de masa alta. Líneas candidatas (para decidir tras el análisis final): resolución temporal y arquitectura de la red para la fase fina (ablación 4c con stride 1), contexto temporal.
+- **Análisis final:** 57 / 57 / 56 filas, cuando termine el banco de 60. Mismo notebook con `N_PER_REGIME = 60`.
+- Comprobaciones A2 (posterior de q a masa alta) ligadas a M15: siguen pendientes, descriptivas.
