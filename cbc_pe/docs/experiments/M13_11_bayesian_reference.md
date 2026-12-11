@@ -155,3 +155,69 @@ Nota: en esa comprobación el cruce con la unión del ruido se evaluó en t = 6,
 - El margen de mejora de la red está en **las señales largas**, no en las de masa alta. Líneas candidatas (para decidir tras el análisis final): resolución temporal y arquitectura de la red para la fase fina (ablación 4c con stride 1), contexto temporal.
 - **Análisis final:** 57 / 57 / 56 filas, cuando termine el banco de 60. Mismo notebook con `N_PER_REGIME = 60`.
 - Comprobaciones A2 (posterior de q a masa alta) ligadas a M15: siguen pendientes, descriptivas.
+## Resultado final (análisis del 11-12-2026)
+
+Notebook `notebooks/m13/M13_11_analysis.ipynb` ejecutado con `MODE = "real"` y `N_PER_REGIME = 60`. Texto completo en su celda final («Lectura»); aquí, el resumen.
+
+### F.A. Validez del banco y de las puertas (verificado)
+
+- **Banco final completo (enmiendas 8.6 y 9):** 57 / 57 / 56 filas (corto / medio / largo); las filas del test de la enmienda 5 quedan fuera (3 / 3 / 4 en las 60 primeras posiciones). Todas primarias; relbin máx |Δloglr| = 0,049.
+- **Modo perdido (8.7):**
+  - 419747 (corto): persiste con nlive 1000 → **excluida**.
+  - 435512 (corto): resuelto con nlive 1000 (loglr en la verdad 58,28 frente a 57,65 encontrado) → **se usa la PE repetida**.
+  - **Filas analizables: 56 / 57 / 56 (169).** Ningún régimen no concluyente por exclusiones.
+- **Gate de cobertura: PASA.**
+  - χ_eff: 76/169 al 50 % (aceptación 68–101) y 150/169 al 90 % (142–161).
+  - 𝓜: 72/169 y 149/169. Al 50 %, cerca del borde inferior.
+  - Por régimen (descriptivo), 𝓜 al 90 %: 0,86 / 0,95 / 0,84.
+- **G-NET (180 filas seleccionadas; no cambia respecto al intermedio):** no válidas M_tot corta (las tres redes) y 𝓜 corta (M14.5b).
+- **Nota operativa:** tras la enmienda 9, `m13_11_run_pe.py` intercalaba los regímenes con `zip` y omitía la última fila del corto y del medio (439170, 439770). Se completaron con `--row`. No afecta a ningún resultado.
+
+### F.B. Veredictos (red primaria 4a-G3T; R = MSE de la red / varianza posterior media; H = 1 − 1/√R; IC 95 %)
+
+| etiqueta | corto | medio | largo |
+|---|---|---|---|
+| 𝓜 | R 0,635 [0,493; 0,852]; H −0,26 [−0,42; −0,08] → **SIN MARGEN** | R 1,121 [0,832; 1,555]; H 0,06 [−0,10; 0,20] → no concluyente | R 10,73 [6,00; 26,88]; H 0,70 [0,59; 0,81] → **MARGEN RELEVANTE** |
+| χ_eff | R 0,979 [0,836; 1,148]; H −0,01 [−0,09; **0,067**] → **SIN MARGEN** (en el límite) | R 1,028 [0,901; 1,189]; H 0,01 [−0,05; 0,083] → no concluyente | R 3,03 [2,32; 3,96]; H 0,43 [0,34; 0,50] → **MARGEN RELEVANTE** |
+| M_tot (descriptivo) | 0,89 (G-NET no válida) | 1,32 [1,08; 1,65] | 3,61 [2,63; 5,18] |
+
+**M14.5a y M14.5b** dan los mismos veredictos, salvo en χ_eff corto, que en las dos es **no concluyente** (extremo superior de H 0,075 y 0,074, frente al umbral de 0,07). En M14.5b, 𝓜 corta es «no válida (G-NET)».
+
+**Cambios respecto al intermedio:**
+- χ_eff corto pasa de no concluyente a «sin margen» en 4a-G3T, pero **en el límite**: el extremo superior de H (0,067) queda a 0,003 del umbral, y las otras dos redes no lo cruzan. Se informa como «sin margen, frágil».
+- En 𝓜 corta, el IC de R excluye ahora 1 (R < 1 significativo): la red tiene menos error que la PE.
+- El resto de veredictos se mantiene. Los IC se estrechan, sobre todo en el largo (𝓜: [5,6; 45] → [6,0; 26,9]).
+
+### F.C. Secundarias (verificado)
+
+- **R emparejado** (mismas filas, señal ROM; MSE de la red / MSE de la media posterior):
+
+  | etiqueta | red | corto | medio | largo |
+  |---|---|---|---|---|
+  | 𝓜 | 4a-G3T | 0,60 [0,39; 0,90] | 1,39 [1,07; 1,79] | **2,71 [1,52; 7,03]** |
+  | 𝓜 | M14.5a | 0,60 | 1,45 [1,14; 1,94] | 1,43 [0,75; 3,79] |
+  | 𝓜 | M14.5b | 0,54 | 1,19 | 1,81 [1,25; 4,01] |
+  | χ_eff | 4a-G3T | 1,05 | 0,93 | **3,36 [1,92; 5,72]** |
+  | M_tot | 4a-G3T | 0,77 | 1,26 | 1,68 [0,96; 3,16] |
+
+  Con más filas, el emparejado de 𝓜 largo (4a-G3T) sube de 1,64 a 2,71 y su IC excluye 1. χ_eff largo coincide en las dos medidas (3,0 y 3,4).
+
+- **Σ_ii predicha / varianza posterior** (mediana por fila): ≈ 1,0 en corto; 1,2–1,3 en medio; en largo, 𝓜 4,9 (5a) y 4,3 (5b), M_tot ≈ 2,0–2,2, χ_eff ≈ 2,0–2,1.
+
+### F.D. Lectura de los resultados
+
+**Verificado (pre-registrado):**
+1. **Señales largas (masa baja): margen relevante** en 𝓜 y en χ_eff, en las tres redes. La PE tiene ≈ 3 veces menos error cuadrático en χ_eff y entre ~3 (emparejado) y ~10 (R) en 𝓜.
+2. **Señales cortas (masa alta): sin margen en 𝓜**, con la red significativamente mejor que la PE (R < 1). En χ_eff, sin margen o no concluyente según la red, con R ≈ 1.
+3. **Señales medias: no concluyente** con 57 filas. R ≈ 1,0–1,1 y extremos superiores de H de 0,08–0,20. No se puede afirmar ni descartar un margen del 7–15 %.
+
+**Hipótesis (no verificadas):**
+- **R < 1 en el corto:** la PE no es exactamente el estimador bayesiano del generador; su prior de distancia p(d) ∝ 1/d² introduce una relación falsa entre amplitud y masa que, a masa alta (dominada por el prior), empuja las masas hacia abajo. A2 (3-12) mostró que, con M_tot entre 100 y 150, la media posterior tiene más sesgo que la red.
+- **R (≈ 10) frente al emparejado (≈ 2,7) en 𝓜 largo:** con posteriores calibradas (media de z² ≈ 1 en el intermedio), las dos estiman lo mismo. La diferencia se atribuye a varianzas por fila muy desiguales con pocas filas. R es la medida pre-registrada; el emparejado es una cota inferior robusta del margen (existe un estimador, la media posterior, con ese error).
+- **Origen del margen en señales largas:** la información de fase fina del inspiral, que la PE explota y la red no. Es la pregunta del borrador de M16.
+
+### F.E. Consecuencias
+
+- **El margen de mejora de la red está en las señales largas.** A masa alta, la red ya está en el límite (o por encima de esta referencia) y su sesgo es el bayesiano (A2).
+- **M16** usa las **56 filas del régimen largo** de este banco (puerta D1).
+- **Pendiente (descriptivo):** repetir A2 con las 169 filas.
