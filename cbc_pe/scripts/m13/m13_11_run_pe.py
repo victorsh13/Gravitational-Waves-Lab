@@ -77,6 +77,7 @@ Resumable: a row with its .json is skipped, a .failed row is tried again. Severa
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import os
 from pathlib import Path
@@ -704,7 +705,9 @@ def main():
     else:
         # Interleaved, so that a partial bank covers the three regimes evenly.
         bank = bank_rows(selection, args.n_per_regime)
-        todo = [i for triple in zip(*(bank[name] for name in REGIME_ORDER)) for i in triple]
+        # zip_longest: after amendment 9 the regimes have different lengths (57/57/56); zip would drop rows.
+        todo = [i for triple in itertools.zip_longest(*(bank[name] for name in REGIME_ORDER))
+                for i in triple if i is not None]
 
     config = f"nlive{args.nlive}_walks{args.walks}_eps{args.epsilon:g}_d{args.distance_prior}"
     pe_dir = args.rows_dir / (f"pe_test_marg_8s_ns{args.vector_samples}_{config}" if args.test_marg
