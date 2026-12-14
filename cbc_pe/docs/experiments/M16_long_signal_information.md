@@ -496,7 +496,7 @@ Se toma una sola intervención, frente a 5a-c32, con la regla siguiente:
 
 ## 14. Enmiendas
 
-(ninguna; las decisiones tomadas antes del commit están en el texto)
+**Enmienda 1 (14-12-2026, antes de cualquier resultado): combinación de E3 entre etiquetas en §9, punto 5.** E3 da un veredicto por etiqueta (𝓜, χ_eff). Se elige «datos» si al menos una etiqueta es «limitada por datos» y ninguna es «no memoriza»; «capacidad» si las dos son «no memoriza» y las 6 celdas primarias son «aprovechada» o «irrelevante»; en cualquier otro caso, sin palanca determinada. Motivo: coherencia con el punto 2 (una fuente cuenta si lo es en al menos una etiqueta) y con que «datos» actúa sobre las dos etiquetas a la vez; «capacidad», más cara y especulativa, exige evidencia en las dos. «e baja» en la tabla equivale a haber pasado G-MARGEN (punto 1).
 
 ---
 
