@@ -94,16 +94,8 @@ def predict(model, X, device):
     return out, emb
 
 
-def main():
-    args = parse_args()
-    if args.output.exists():
-        raise FileExistsError(f"Output already exists: {args.output}")
-    data_root = resolve_data_root(cli_data_root=args.data_root)
-    checkpoint_path = data_root / "models" / "checkpoints" / args.checkpoint
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print("device:", device, "| torch", torch.__version__)
-    print("checkpoint:", checkpoint_path)
-
+def load_model(checkpoint_path, device):
+    """(checkpoint, model_config, model in eval mode on device). Also used by scripts/m16/m16_infer_composed.py."""
     # Trusted local checkpoint (own training). torch >= 2.6 needs weights_only=False; 1.9.1 has no such argument.
     # Loaded on CPU: metadata tensors (y_mean, y_std) are compared as numpy; only the model goes to `device`.
     load_kwargs = {"map_location": "cpu"}
@@ -118,7 +110,11 @@ def main():
     model.load_state_dict(checkpoint["model_state_dict"])
     model = model.to(device)
     model.eval()
+    return checkpoint, model_config, model
 
+
+def load_label_scaler(checkpoint, data_root):
+    """(y_mean, y_std, stats_path) float32; label order and equality with the checkpoint scaler required."""
     # Train-only label scaler of the dataset of the checkpoint (as predict_cnn_hdf5.py), checked against the checkpoint.
     ds = checkpoint["config"]["dataset"]
     stats_path = resolve_processed_artifact(data_root=data_root, dataset_id=ds["dataset_id"], file_name=ds["label_stats_file"])
@@ -128,6 +124,20 @@ def main():
     require(label_names == LABELS, f"Label order {label_names}")
     require(np.array_equal(np.asarray(checkpoint["y_mean"], np.float32), y_mean)
             and np.array_equal(np.asarray(checkpoint["y_std"], np.float32), y_std), "Checkpoint scaler differs from label stats")
+    return y_mean, y_std, stats_path
+
+
+def main():
+    args = parse_args()
+    if args.output.exists():
+        raise FileExistsError(f"Output already exists: {args.output}")
+    data_root = resolve_data_root(cli_data_root=args.data_root)
+    checkpoint_path = data_root / "models" / "checkpoints" / args.checkpoint
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    print("device:", device, "| torch", torch.__version__)
+    print("checkpoint:", checkpoint_path)
+    checkpoint, model_config, model = load_model(checkpoint_path, device)
+    y_mean, y_std, stats_path = load_label_scaler(checkpoint, data_root)
 
     with np.load(args.input, allow_pickle=False) as z:
         X = np.asarray(z["X"], dtype=np.float32)
