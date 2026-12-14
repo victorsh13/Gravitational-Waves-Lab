@@ -36,14 +36,16 @@ stay S15), parameters ln Mc, q = m2/m1 <= 1, spin1z, spin2z, cos iota, psi, ra, 
   scheme recorded).
   Extrinsic F_X, on the placed ROM central h+, hx (m16_rom_fd.fd_extrinsic_X, schemes of fisher()): psi, ra, sin dec
   reprojected (+-1e-3); t_c by a sub-sample FFT shift of h+ and hx (+-1e-4 s) before projection, since
-  SignalInjector.inject rounds the start of the projected series to the sample (src/injection.py:86-88); phi_c by
-  rotating (h+ - i hx) by exp(-2 i dphi), dphi = +-1e-3, times the calibrated rotation sign; cos iota from the
+  SignalInjector.inject rounds the start of the projected series to the sample (src/injection.py:86-88); phi_c
+  (M16 amendment 2): -2 H[h] for h+ and for hx separately before projection (phic_derivative; a change of phi_c
+  multiplies the positive frequencies of each polarization by exp(2i dphi), without mixing them); cos iota from the
   face-on ROM times the derivatives of the (2,2) factors (h+ ~ (1 + c^2)/2, hx ~ c), any cos i; ln d: -s.
-  Extrinsic F_PE: m16_rom_fd.pe_extrinsic (same cos iota construction).
-  The rotation sign is calibrated on the S15 central (m16_rom_fd.calibrate_rotation) with a flat weight P_k = 1:
-  no noise is available here (m16_make_noise runs after this script); only the sign is used.
+  Extrinsic F_PE: m16_rom_fd.pe_extrinsic (same cos iota construction; phi_c: 2i h~ per polarization).
   Checks per row (stored, not gates): SNR of the ROM on the PE grid vs SNR of the S15 8 s segment (Tukey, time
-  domain, as m13_11_run_pe), and the (2,2) inclination factors vs the face-on ROM.
+  domain, as m13_11_run_pe), the (2,2) inclination factors vs the face-on ROM, and the orthogonality of the phi_c
+  derivative to the central signal (fisher_phic_orthogonality_X: cos of the angle between d L/d phi_c and L, flat
+  product over the 3 detectors; fisher_phic_orthogonality_PE: the same with the F_PE inner product); both should
+  be ~0 and do not exclude rows.
   A row whose ROM cannot be generated or aligned is excluded with its reason.
   The projector applies the detector delays with sub-sample precision (LAL interpolation, see the M16 report);
   every projection checks that the start residual dropped by inject is the same in the three detectors.
@@ -100,7 +102,7 @@ INTRINSIC_STEP_FRAC = 0.25  # fisher() (S15); production derivatives use rom_fd 
 FISHER_METHOD = "rom_fd"
 FISHER_C = 3e-4
 FISHER_C_HALF = 1.5e-4
-EXTRINSIC_STEPS = {"psi": 1e-3, "ra": 1e-3, "sin_dec": 1e-3, "t_c": 1e-4, "phi_c": 1e-3}
+EXTRINSIC_STEPS = {"psi": 1e-3, "ra": 1e-3, "sin_dec": 1e-3, "t_c": 1e-4}  # phi_c: analytic (amendment 2)
 COS_IOTA_REGEN = 0.05
 MASS_RANGE = (5.0, 90.0)
 SPIN_MAX = 1.0
@@ -294,9 +296,24 @@ def intrinsic_derivative(r, theta0, i, h, f0):
 
 
 def rotate(hp, hc, angle):
-    """(h+ - i hx) exp(-i angle)."""
+    """(h+ - i hx) exp(-i angle): a rotation of the polarization basis (as psi), NOT a change of phi_c (M16
+    amendment 2); kept only for m16_rom_fd.calibrate_rotation and m16_fd_diagnostic."""
     c, s = np.cos(angle), np.sin(angle)
     return hp * c - hc * s, hp * s + hc * c
+
+
+def phic_derivative(ts):
+    """d/dphi_c of one polarization (M16 amendment 2): -2 H[h], H = imag(scipy.signal.hilbert) of the whole series.
+
+    For the (2,2) mode with aligned spins a change of phi_c multiplies the positive frequencies of h+ and of hx
+    separately by exp(i alpha), alpha = 2 dphi. The series is zero-padded by its own length at both ends (as
+    m16_rom_fd.delay pads before its FFT) so that the circular transform does not wrap inside it. Same grid and
+    epoch as ts."""
+    from pycbc.types import TimeSeries
+    x = np.asarray(ts.numpy(), dtype=np.float64)
+    n = x.size
+    hx = np.imag(hilbert(np.pad(x, (n, n))))[n:2 * n]
+    return TimeSeries(-2.0 * hx, delta_t=ts.delta_t, epoch=ts.start_time)
 
 
 def fisher(r, central, hp, hc, sigma, cos_iota_dh=None):
@@ -368,9 +385,10 @@ def fisher(r, central, hp, hc, sigma, cos_iota_dh=None):
         shifted[sgn] = r.chain(m11._advance(hp, lag, hp.start_time), m11._advance(hc, lag, hc.start_time))
     centred(k, shifted[1.0], shifted[-1.0], h, "centred_subsample_fft_shift")
 
-    k, h = FISHER_PARAMS.index("phi_c"), EXTRINSIC_STEPS["phi_c"]
-    centred(k, r.chain(*rotate(hp, hc, 2.0 * h)), r.chain(*rotate(hp, hc, -2.0 * h)), h,
-            "centred_rotation_exp(-2i dphi)")
+    # phi_c (amendment 2): -2 H[h] per polarization before projection; the chain is linear (as for cos iota).
+    k = FISHER_PARAMS.index("phi_c")
+    d = r.chain(phic_derivative(hp), phic_derivative(hc))
+    dX[k], dPE[k], scheme[k] = d["L"], d["seg8"], "analytic_minus_2_hilbert_per_polarization"
 
     k = FISHER_PARAMS.index("ln_distance")
     dX[k], dPE[k], scheme[k] = -central["L"], -central["seg8"], "analytic_minus_s"
@@ -383,8 +401,9 @@ def rom_fd_fisher(r, central, hp, hc, sigma, psd8, f8, df8, band):
     """rom_fd Fisher derivatives (see the module docstring): fisher_dX, fisher_dX_half, fisher_dPE_fd,
     fisher_dPE_fd_half, fisher_central_X, steps, schemes and the rom_fd checks of the row.
 
-    central, hp, hc: S15 central (Row.chain dict and its h+, hx), used only to calibrate the rotation sign and for
-    the S15 SNR on the PE grid. Any failure of the ROM raises (the row is excluded by main)."""
+    central: S15 central (Row.chain dict), used only for the S15 SNR on the PE grid; hp, hc (its h+, hx) are no
+    longer used (they calibrated the rotation sign, removed by M16 amendment 2). Any failure of the ROM raises (the
+    row is excluded by main)."""
     p = r.params
     mc0 = chirp_mass(p.mass_1, p.mass_2)
     theta0 = np.array([np.log(mc0), p.mass_2 / p.mass_1, p.spin_1z, p.spin_2z])
@@ -400,15 +419,20 @@ def rom_fd_fisher(r, central, hp, hc, sigma, psd8, f8, df8, band):
     hp_c, hc_c = place(*c_long)
     central_fd = r.chain(hp_c, hc_c)
 
-    flat = np.ones((len(DETECTORS), central["L"].shape[-1] // 2 + 1))
-    rot_sign, rot_ratio = rfd.calibrate_rotation(r, hp, hc, central["L"], flat)
-    ext_X, ext_X_schemes = rfd.fd_extrinsic_X(r, hp_c, hc_c, central_fd, sigma, rot_sign, gen_long, place)
+    ext_X, ext_X_schemes = rfd.fd_extrinsic_X(r, hp_c, hc_c, central_fd, sigma, gen_long, place)
 
     c_pe = gen_pe(r, theta0)
     resp = rfd.PEResponse(f8, p, r.t_geo)
     snr_rom = float(np.sqrt(rfd.fisher_fd(resp(*c_pe)[None], psd8, f8, df8, band)[0, 0]))
     snr_s15 = float(np.sqrt(fs.fisher_pe(central["seg8"][None], psd8, f8, df8, r.dt, band)[0, 0]))
-    ext_pe, incl_check = rfd.pe_extrinsic(gen_pe, resp, *c_pe, p, rot_sign)
+    ext_pe, incl_check = rfd.pe_extrinsic(gen_pe, resp, *c_pe, p)
+
+    # Amendment 2 check (stored, not a gate): cos of the angle between d s/d phi_c and s; should be ~0.
+    k_phi = FISHER_PARAMS.index("phi_c") - nI
+    dphi_X, L_c = ext_X[k_phi], central_fd["L"]
+    orth_X = float(np.sum(dphi_X * L_c) / np.sqrt(np.sum(dphi_X ** 2) * np.sum(L_c ** 2)))
+    M_phi = rfd.fisher_fd(np.stack([ext_pe[k_phi], resp(*c_pe)]), psd8, f8, df8, band)
+    orth_PE = float(M_phi[0, 1] / np.sqrt(M_phi[0, 0] * M_phi[1, 1]))
 
     def intrinsic(c):
         DX = np.full((nI,) + central_fd["L"].shape, np.nan)
@@ -446,8 +470,8 @@ def rom_fd_fisher(r, central, hp, hc, sigma, psd8, f8, df8, band):
         fisher_scheme_pe_fd_half=np.array(sph + [""] * (nP - nI)),
         rom_fd_snr_opt_PE_rom=snr_rom, rom_fd_snr_opt_PE_s15=snr_s15, rom_fd_snr_PE_ratio=snr_rom / snr_s15,
         rom_fd_snr_PE_ok=bool(abs(snr_rom / snr_s15 - 1.0) <= rfd.FD_PE_SNR_RTOL),
-        rom_fd_inclination_factor_check_rel_l2=incl_check, rom_fd_rotation_sign=rot_sign,
-        rom_fd_rotation_calibration_ratio=rot_ratio, rom_fd_T_long_s=T_long, rom_fd_tau15_newtonian_s=tau15,
+        rom_fd_inclination_factor_check_rel_l2=incl_check, fisher_phic_orthogonality_X=orth_X,
+        fisher_phic_orthogonality_PE=orth_PE, rom_fd_T_long_s=T_long, rom_fd_tau15_newtonian_s=tau15,
         rom_align_time_shift_s=float(ralign["time_shift_s"]),
         rom_align_coa_phase_shift_rad=float(ralign["coa_phase_shift_rad"]))
 
@@ -656,7 +680,8 @@ def process_row(r, rows_npz, pe, tau30):
                    fisher_method=FISHER_METHOD, fisher_c=FISHER_C, fisher_c_half=FISHER_C_HALF,
                    rom_fd_snr_PE_ratio=float(fi["rom_fd_snr_PE_ratio"]), rom_fd_snr_PE_ok=bool(fi["rom_fd_snr_PE_ok"]),
                    rom_fd_inclination_factor_check_rel_l2=float(fi["rom_fd_inclination_factor_check_rel_l2"]),
-                   rom_fd_rotation_sign=float(fi["rom_fd_rotation_sign"]))
+                   fisher_phic_orthogonality_X=float(fi["fisher_phic_orthogonality_X"]),
+                   fisher_phic_orthogonality_PE=float(fi["fisher_phic_orthogonality_PE"]))
     return arrays, summary
 
 
@@ -757,8 +782,9 @@ def main():
                 log(f"row {index}: {dt_row:.1f} s; tau30 {tau30:.3f} s; points {int(arrays['point_available'].sum())}"
                     f"/{len(POINT_NAMES)}; t_arrival {arrays['t_arrival_idx'].tolist()} (t_peak {arrays['t_peak_idx'].tolist()}); G-COH median dSNR "
                     f"{np.round(arrays['gcoh_snr_rel_change_median'], 4).tolist()}, |STFT| "
-                    f"{np.round(arrays['gcoh_stft_rel_l2_median'], 4).tolist()}; fisher "
-                    f"{summary['fisher_scheme']}")
+                    f"{np.round(arrays['gcoh_stft_rel_l2_median'], 4).tolist()}; phi_c orthogonality X "
+                    f"{summary['fisher_phic_orthogonality_X']:.2e}, PE {summary['fisher_phic_orthogonality_PE']:.2e}; "
+                    f"fisher {summary['fisher_scheme']}")
             except Exception as exc:
                 failures.append(dict(row_index=int(index), error=f"{type(exc).__name__}: {exc}",
                                      traceback=traceback.format_exc()))
@@ -781,8 +807,10 @@ def main():
             points=dict(names=POINT_NAMES, ks=list(POINT_KS), mass_range=list(MASS_RANGE), spin_max=SPIN_MAX),
             fisher=dict(params=FISHER_PARAMS, method=FISHER_METHOD, c=FISHER_C, c_half=FISHER_C_HALF,
                         extrinsic_steps_X=EXTRINSIC_STEPS, extrinsic_step_PE=rfd.FD_EXT_STEP,
-                        cos_iota_regen_below=COS_IOTA_REGEN, phi_c_convention="(h+ - i hx) -> (h+ - i hx) exp(-2i dphi)"
-                        " times the rotation sign calibrated on the S15 central (flat weight)",
+                        cos_iota_regen_below=COS_IOTA_REGEN, phi_c_convention="amendment 2: positive frequencies of h+ and of hx"
+                        " separately times exp(2i dphi); X: -2 H[h] per polarization before projection; PE: 2i h~",
+                        phi_c_orthogonality="fisher_phic_orthogonality_X (flat, 3 detectors), _PE (F_PE inner product);"
+                        " stored, not a gate",
                         t_c="sub-sample FFT shift of h+, hx (m11._advance), projection epoch unchanged",
                         rom="SEOBNRv4_ROM get_fd_waveform, f_lower rom.ROM_F_LOWER, f_final 2048 Hz, coa_phase of "
                             "rom.align_rom",

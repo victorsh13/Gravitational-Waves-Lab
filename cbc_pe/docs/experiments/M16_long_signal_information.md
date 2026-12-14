@@ -215,10 +215,10 @@ Esta composición es exacta: X de val = z-score(L(s) + L(n)) con error ≤ 1,2·
 - **Extrínsecas:** sobre la señal central del ROM, sin generar formas de onda nuevas. En F_X:
   - α, δ_c y ψ: reproyectando (h₊, h×) con `DETECTOR_PROJECTOR.project` (pycbc `project_wave`, método `lal`, que interpola en el instante retardado; precisión inferior a una muestra).
   - t_c: desplazando h₊ y h× ± 10⁻⁴ s por FFT, sin mover la época, y reproyectando (desplazar el tiempo geocéntrico se perdería en el redondeo del inyector).
-  - φ_c: rotando (h₊, h×) un ángulo 2Δφ (modo 22, espines alineados).
+  - φ_c: rotando (h₊, h×) un ángulo 2Δφ (modo 22, espines alineados). (incorrecto: ver enmienda 2)
   - ι: reescalando h₊ por (1 + cos²ι) y h× por cos ι. Si |cos ι| < 0,05, se regenera.
   - ln d: la derivada es −s.
-  - En F_PE, analíticas en frecuencia: t_c → −2πif h̃_d; φ_c → rotación de (h̃₊, h̃×); ln d → −h̃_d; ψ, α, sen δ_c y cos ι por diferencias centradas (paso 10⁻⁴) de los patrones de antena, el retardo y los factores (2,2) de la inclinación.
+  - En F_PE, analíticas en frecuencia: t_c → −2πif h̃_d; φ_c → rotación de (h̃₊, h̃×); ln d → −h̃_d; ψ, α, sen δ_c y cos ι por diferencias centradas (paso 10⁻⁴) de los patrones de antena, el retardo y los factores (2,2) de la inclinación. (incorrecto: ver enmienda 2)
 
 **Dos versiones de la matriz:**
 
@@ -497,6 +497,8 @@ Se toma una sola intervención, frente a 5a-c32, con la regla siguiente:
 ## 14. Enmiendas
 
 **Enmienda 1 (14-12-2026, antes de cualquier resultado): combinación de E3 entre etiquetas en §9, punto 5.** E3 da un veredicto por etiqueta (𝓜, χ_eff). Se elige «datos» si al menos una etiqueta es «limitada por datos» y ninguna es «no memoriza»; «capacidad» si las dos son «no memoriza» y las 6 celdas primarias son «aprovechada» o «irrelevante»; en cualquier otro caso, sin palanca determinada. Motivo: coherencia con el punto 2 (una fuente cuenta si lo es en al menos una etiqueta) y con que «datos» actúa sobre las dos etiquetas a la vez; «capacidad», más cara y especulativa, exige evidencia en las dos. «e baja» en la tabla equivale a haber pasado G-MARGEN (punto 1).
+
+**Enmienda 2 (14-12-2026, antes de cualquier resultado): derivada respecto a φ_c.** Al ejecutar la generación de señales, 28 de las 56 filas se excluyeron en la calibración del signo de la rotación. La causa es un error en §5.1: «rotar (h₊, h×) un ángulo 2Δφ» mezcla las dos polarizaciones y equivale a rotar la base de polarización (como ψ), no a cambiar φ_c; solo coincide si |cos ι| = 1. Para el modo (2,2) con espines alineados, un cambio de φ_c multiplica las frecuencias positivas de h₊ y de h× por separado por el mismo factor e^{iα}: la derivada es −2H[h] por polarización en el tiempo (H, transformada de Hilbert) y 2i·h̃ en frecuencia (el signo no afecta a las marginales). Se corrige, se elimina la calibración del signo, se añade la comprobación de ortogonalidad entre ∂s/∂φ_c y s, y se regeneran las 56 filas. No cambia ningún criterio. La elección del paso intrínseco (meseta con la fila 414223) no depende de esta derivada; los cocientes σ_Fisher/σ_post de esa fila (0,80 / 1,70) se calcularon con la derivada errónea y no se usan.
 
 ---
 

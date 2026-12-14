@@ -313,7 +313,7 @@ def run_rom_fd(r, res, meta, sig, theta0, base, sigma, q_var, P, rot_sign, rom_h
                            f"{FD_CHECK_NORM_TOL})")
 
     # F_X extrinsics on the rom_fd central itself (not on the rom_match one).
-    ext_X, ext_X_schemes = fd_extrinsic_X(r, hp_c, hc_c, central_fd, sigma, rot_sign, gen_long, place)
+    ext_X, ext_X_schemes = fd_extrinsic_X(r, hp_c, hc_c, central_fd, sigma, gen_long, place)  # phi_c: amendment 2
     res["fd_extrinsic_scheme_X"] = np.array(ext_X_schemes)
 
     # F_PE central and extrinsics.
@@ -325,7 +325,7 @@ def run_rom_fd(r, res, meta, sig, theta0, base, sigma, q_var, P, rot_sign, rom_h
     dPE = np.asarray(sig["fisher_dPE"], dtype=np.float64)
     snr_s15 = float(np.sqrt(fs.fisher_pe(-dPE[kd:kd + 1], psd8, f8, df8, float(sig["delta_t"]), band)[0, 0]))
     snr_ok = abs(snr_rom / snr_s15 - 1.0) <= FD_PE_SNR_RTOL
-    ext_pe, incl_check = pe_extrinsic(gen_pe, resp, *c_pe, p, rot_sign)
+    ext_pe, incl_check = pe_extrinsic(gen_pe, resp, *c_pe, p)  # phi_c: amendment 2
     res.update(fd_snr_opt_PE_rom=snr_rom, snr_opt_PE_s15=snr_s15, fd_snr_PE_ok=snr_ok,
                fd_inclination_factor_check_rel_l2=incl_check)
     print(f"rom_fd F_PE: SNR_opt ROM (FD, no Tukey) {snr_rom:.3f} vs m16_fisher snr_opt_PE (S15, Tukey) "

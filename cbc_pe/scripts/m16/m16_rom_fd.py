@@ -10,7 +10,8 @@ Moved from m16_fd_diagnostic.py without changing their logic (see its docstring,
   fd_extrinsic_X the 7 extrinsic F_X derivatives on the ROM central (schemes of m16_make_signals.fisher).
   iterative_match, best_shift, cross_spectrum, norm_overlap, delay: the iterative (tau, alpha) fit.
   lindblom_delta ||Delta|| in noise units = rel L2 (after the fit) x SNR_X.
-  calibrate_rotation  sign of the phi_c rotation.
+  calibrate_rotation  sign of the (h+, hx) rotation; used only by m16_fd_diagnostic (M16 amendment 2: the
+                 rotation mixes h+ and hx, it is not a change of phi_c, and is not in the production path).
 
 Top level imports numpy only, so that m16_fisher (numpy + scipy) can import the fit and fisher_fd; m16_make_signals
 (pycbc, project G3 modules) and m16_fisher are imported lazily inside the functions that need them.
@@ -279,11 +280,11 @@ def fisher_fd(D, psd8, f8, df, band):
 
 
 PE_EXTRINSIC_SCHEMES = ["centred_faceon_22_factors", "centred_antenna_pattern", "centred_antenna_and_delay",
-                        "centred_antenna_and_delay", "analytic_-2pi_i_f_s", "analytic_rotation",
+                        "centred_antenna_and_delay", "analytic_-2pi_i_f_s", "analytic_2i_h_per_polarization",
                         "analytic_minus_s"]
 
 
-def pe_extrinsic(gen_pe, resp, Hp, Hc, p, rot_sign):
+def pe_extrinsic(gen_pe, resp, Hp, Hc, p):
     """7 extrinsic F_PE derivatives (cos iota, psi, ra, sin dec, t_c, phi_c, ln d), (7, 3, n_f), and the check of
     the (2,2) inclination factors (central ROM vs face-on ROM times the factors, rel L2)."""
     h = FD_EXT_STEP
@@ -302,15 +303,17 @@ def pe_extrinsic(gen_pe, resp, Hp, Hc, p, rot_sign):
          (resp(Hp, Hc, ra=p.ra + h) - resp(Hp, Hc, ra=p.ra - h)) / (2 * h),
          (resp(Hp, Hc, dec=float(np.arcsin(sd + h))) - resp(Hp, Hc, dec=float(np.arcsin(sd - h)))) / (2 * h),
          -2j * np.pi * resp.f * s0,
-         # d/dphi_c of ms.rotate(h+, hx, 2 rot_sign phi_c) at 0: 2 rot_sign (-hx, h+).
-         resp(-2.0 * rot_sign * Hc, 2.0 * rot_sign * Hp),
+         # phi_c (M16 amendment 2): for the (2,2) mode with aligned spins a change of phi_c multiplies the positive
+         # frequencies of h+~ and of hx~ separately by exp(2i dphi), without mixing them: d/dphi_c = 2i h~ per
+         # polarization, then the usual projection.
+         resp(2j * Hp, 2j * Hc),
          -s0]
     return np.stack(d), incl_check
 
 
-def fd_extrinsic_X(r, hp, hc, central, sigma, rot_sign, gen, place):
+def fd_extrinsic_X(r, hp, hc, central, sigma, gen, place):
     """7 extrinsic F_X derivatives on the rom_fd central (placed h+, hx), with the schemes of ms.fisher:
-    reprojection (psi, ra, sin dec), FFT shift (t_c), rotation (phi_c, times the calibrated sign), ln d = -s.
+    reprojection (psi, ra, sin dec), FFT shift (t_c), -2 H[h] per polarization (phi_c, ms.phic_derivative), ln d = -s.
     cos iota, for any cos i (no division by it): face-on ROM on the long grid of gen, times the derivatives of the
     (2,2) factors, d/dc ((1 + c^2)/2 h+_fo, c hx_fo) = (c h+_fo, hx_fo), placed with place (linear) and passed to
     ms.fisher as cos_iota_dh; same construction as pe_extrinsic. Its intrinsic part is skipped."""
@@ -327,7 +330,5 @@ def fd_extrinsic_X(r, hp, hc, central, sigma, rot_sign, gen, place):
     with patched("intrinsic_derivative", skip):
         fi = ms.fisher(r, central, hp, hc, sigma, cos_iota_dh=cos_iota_dh)
     ext = np.array(fi["fisher_dX"][n_intr:], dtype=np.float64)
-    # ms.fisher rotates by +-2h; rotating by +-2h * rot_sign negates the centred difference exactly when rot_sign < 0.
-    ext[fs.FISHER_PARAMS.index("phi_c") - n_intr] *= rot_sign
     require(np.all(np.isfinite(ext)), "Non-finite rom_fd extrinsic derivatives")
     return ext, [str(x) for x in fi["fisher_scheme"][n_intr:]]
