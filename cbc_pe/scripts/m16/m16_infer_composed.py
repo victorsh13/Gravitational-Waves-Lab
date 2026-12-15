@@ -229,8 +229,14 @@ def run_e3(args, runner, data_root, checkpoint, log, inputs):
     ck_id = str(ck_ds["dataset_id"])
     require(ck_id == G3_DATASET_ID or ck_id.startswith(G3_DATASET_ID + "/"),
             f"Checkpoint dataset_id {ck_id} is not {G3_DATASET_ID} nor below it")
-    with np.load(args.e3_npz, allow_pickle=False) as z:
+    # allow_pickle=True: own file (m16_make_noise.py select-e3), whose train_*_block_id arrays are object
+    # (pandas .astype(str).to_numpy(), m16_make_noise.py:118). They are turned into str at once.
+    with np.load(args.e3_npz, allow_pickle=True) as z:
         sel = {k: np.asarray(z[k]) for k in z.files}
+    for k in sel:
+        if sel[k].dtype == object:
+            require(k.endswith("_block_id"), f"e3 npz: unexpected object array {k}")
+            sel[k] = sel[k].astype(str)
     inputs["e3_npz"] = dict(path=str(args.e3_npz.resolve()), sha256=file_sha256(args.e3_npz))
     # Same locations as m16_make_noise.run_select_e3 (m16_make_noise.py:84-85).
     processed = dataset_processed_dir(data_root, G3_DATASET_ID)
