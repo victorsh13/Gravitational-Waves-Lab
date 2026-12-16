@@ -514,3 +514,30 @@ Se toma una sola intervención, frente a 5a-c32, con la regla siguiente:
 - **GPU de la VM (11-12):** las dos P100 visibles están ocupadas (~15 GB) por un `llama-server` ajeno, al 0 % de uso; correo enviado para pedir una ventana. No se toca el proceso. Alternativa: la GPU 1 tiene ~1,7 GB libres, suficientes para 5a con lote 32–64.
 - **Pendiente:** rellenar §9 en el notebook → enmiendas finales del pre-registro (filas, rom_fd, D1, nota de la 414223) → commit del pre-registro y de `scripts/m16/` + notebook → ejecución completa (con autorización).
 - Pendiente (antes): incorporar rom_fd a `m16_make_signals.py`/`m16_fisher.py` → prueba de Fisher con una fila → prompt 4 (inferencia en la VM) → notebook.
+
+---
+
+## 15. Resultado de la ejecución (14–15-12-2026)
+
+Ejecutado con el commit 1a3b058 (scripts y pre-registro) y la corrección de la comprobación de `row_ids` en `m16_infer_composed.py` (E3 en la VM sin el memmap de G3; comprobación por el sha256 del manifest de G3T). `e3_selection_u.npz` es solo una conversión de formato de `e3_selection.npz` (arrays de objetos a cadenas de numpy, por la versión de numpy de la VM); el contenido es el mismo. Salidas del análisis: `<data_root>/results/M16/analysis/M16/`; notebook ejecutado: `notebooks/m16/M16_analysis.ipynb`.
+
+
+**Resultado formal de M16: se detiene en G-FISHER, sin veredictos de O3 ni etapa 2** (§6, §9.1 y §10.2 del pre-registro).
+
+**Comprobaciones de la ejecución (verificado).**
+
+- 56 filas en el mismo orden en todas las entradas; sha256 de los 125 ficheros de entrada registrados.
+- Las tres redes (5a, 4a-G3T y 5b) dan salidas de forma (56, 9, 8, 256, 3); cada checkpoint queda identificado por su sha256.
+- 55 filas válidas: la 415347 se excluye por el criterio de Lindblom en `m16_fisher` (es la fila «por identificar» del Anexo A del pre-registro).
+- Los puntos ±δ que salen del soporte se tratan con diferencias laterales, marcadas (𝓜, 2σ: 50 centradas, 3 laterales, 3 sin derivada).
+
+**Puertas (verificado).**
+
+- G-FD pasa (100 % de las filas en las dos etiquetas).
+- **G-FISHER no pasa en 𝓜:** la mediana de σ_Fisher(F_PE)/σ_post es 0,719 < 0,75 (84 % de las filas en [0,5; 2]). En χ_eff pasa (0,893; 96 %).
+- E0b: 1,002 (𝓜) y 1,000 (χ_eff). La ventana de 4 s y el procesado de X conservan la información de la PE.
+- El resto de puertas (G-CRB, G-PREC, G-LIN, G-COH, G-MARGEN) pasa, pero no cambia la consecuencia: una puerta de parada que falla basta para detener los veredictos.
+
+**Qué significa el fallo de G-FISHER.** En 𝓜, el Fisher predice una incertidumbre un 28 % menor que la de la PE, es decir, alrededor de 1,9 veces más información de la que hay en realidad. Medir la red contra esa referencia infla el margen: con Fisher, la eficiencia mediana de 5a en 𝓜 sale e_F = 0,106; con la PE como referencia (M16b), e_PE = 0,284. Con M16 se habría sobreestimado el margen en 𝓜 unas 2,7 veces.
+
+**Todo lo demás de este notebook es descriptivo**, incluidas las tablas de O3, porque G-FISHER es una puerta de parada. La lectura científica de estas mismas salidas se hace en `M16b_analysis.ipynb` (resultado en `docs/experiments/M16b_long_signal_pe_reference.md`, §7), con un pre-registro propio (`docs/experiments/M16b_long_signal_pe_reference.md`) commiteado el 15-12, antes de abrir las salidas de la red.

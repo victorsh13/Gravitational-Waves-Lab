@@ -264,17 +264,27 @@ def run_e3(args, runner, data_root, checkpoint, log, inputs):
     inputs["checkpoint_rows"] = dict(dataset_id=ck_id, source=ck_rows_source, split_file=str(split_path),
                                      split_file_sha256=file_sha256(split_path))
     # Order contract of select-e3: X_clean_train follows the G3 row_ids_train (sha256 in its merge manifest).
-    require(np.array_equal(row_ids["train"], np.load(g3_mm / "row_ids_train.npy")), "g3t row_ids_train != G3 one")
+    # If the G3 memmap is absent (VM: only the G3T memmaps), the g3t row_ids_train must carry the same sha256 that
+    # the merge manifest records for the G3 one (the fingerprint select-e3 checks).
     man = json.loads((g3t_clean / "manifest.json").read_text())
-    rid_sha = file_sha256(g3_mm / "row_ids_train.npy")
+    g3_rid_path = g3_mm / "row_ids_train.npy"
+    if g3_rid_path.exists():
+        require(np.array_equal(row_ids["train"], np.load(g3_rid_path)), "g3t row_ids_train != G3 one")
+        rid_sha = file_sha256(g3_rid_path)
+        rid_check = f"array_equal with {g3_rid_path}; its sha256 == merge manifest g3_memmap.row_ids_train_sha256"
+    else:
+        rid_sha = file_sha256(g3t_mm / "row_ids_train.npy")
+        rid_check = (f"{g3_rid_path} absent; sha256 of {g3t_mm / 'row_ids_train.npy'} == merge manifest "
+                     f"g3_memmap.row_ids_train_sha256")
     require(man["g3_memmap"]["row_ids_train_sha256"] == rid_sha, "X_clean_train was merged against another row_ids")
+    log(f"e3 row_ids_train check: {rid_check}")
     Xc = np.load(g3t_clean / "X_clean_train.npy", mmap_mode="r")
     Xv = np.load(g3t_mm / "X_val.npy", mmap_mode="r")
     psd_key_train = np.load(g3t_clean / "psd_key_train.npy").astype(str)
     for s, X in (("train", Xc), ("val", Xv)):
         require(X.dtype == np.float16 and X.shape == (row_ids[s].size, 3, mc.N_SAMPLES), f"X {s}: {X.dtype} {X.shape}")
         require(y[s].shape == (row_ids[s].size, len(LABELS)), f"y_{s} {y[s].shape}")
-    inputs["g3t"] = dict(processed=str(processed), row_ids_train_sha256=rid_sha,
+    inputs["g3t"] = dict(processed=str(processed), row_ids_train_sha256=rid_sha, row_ids_train_check=rid_check,
                          row_ids_val_sha256=file_sha256(g3t_mm / "row_ids_val.npy"),
                          y_train_sha256=file_sha256(g3t_mm / "y_train.npy"),
                          y_val_sha256=file_sha256(g3t_mm / "y_val.npy"),

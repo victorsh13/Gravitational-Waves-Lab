@@ -54,6 +54,8 @@
 
 For notebooks: keep cell order reproducible, avoid hidden state, reuse existing metric definitions, do not fabricate outputs, do not execute `Run All` autonomously, and document checkpoint/config/dataset/split provenance. Test/calibration/real-event data must not enter variant selection.
 
+- Notebooks nuevos: la celda de rutas resuelve la raíz de datos con respaldo al config, como en `M13_11_analysis`: `DATA_ROOT = resolve_data_root(config_data_root=json.loads((ROOT / 'configs/experiments/train_m11_final_G1_500k.json').read_text()).get('data_root'))` (con `import json`). El kernel de Jupyter del usuario no tiene `CBC_PE_DATA_ROOT`, así que `resolve_data_root()` sin argumentos falla.
+
 ## 6. Local and VM execution
 
 - Local workstation: VS Code, Codex, notebooks, light CPU diagnostics, and analysis. Assume limited CPU/RAM.
