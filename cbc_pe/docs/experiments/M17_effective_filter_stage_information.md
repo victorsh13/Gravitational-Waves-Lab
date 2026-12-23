@@ -403,4 +403,109 @@ Sin entrenamientos. Se deja libre al menos una GPU.
 
 ## 14. Enmiendas
 
-(ninguna)
+**Enmienda 1 (16-12-2026, durante la implementación, antes de cualquier resultado): dos precisiones de §3.4 y §4.3.**
+
+1. **Prior de los parámetros molestos cuando la etiqueta objetivo forma parte del bloque (χ_eff, Δχ).** La etiqueta objetivo no se regulariza, y los parámetros molestos varían según su prior **condicionado** al valor de la objetivo. Con el prior gaussiano de §3.4, para e = χ_eff la varianza de Δχ es Var(Δχ | χ_eff) = Var(Δχ) − Cov²/Var(χ_eff). Para e = 𝓜, (χ_eff, Δχ) usan el bloque 2×2 completo. El resto de parámetros son independientes y no cambian.
+2. **Normalización de los tramos.** Con priors finitos, la identidad exacta es $I^{red}_X = |u|^2 + \beta^{\mathsf T}P_N^{-1}\beta$, con $\beta = (G_N^{\mathsf T}\Sigma^{-1}G_N + P_N^{-1})^{-1}G_N^{\mathsf T}\Sigma^{-1}\partial_e s$. La igualdad $I^{red}_X = |u|^2$ de §4.3 solo es exacta con restricciones duras. Las cantidades por tramo (b_T, n_T, c_T, a_T) se definen y normalizan con |u|², y ρ² se sigue calculando con Σ_eff (§4.1). Se informa el cociente |u|²/I^red_X por fila.
+
+**Enmienda 2 (16-12-2026, prueba de implementación con la fila 400026, antes de cualquier resultado de la red o de la referencia): pasos de los parámetros molestos.**
+
+La prueba de `m17_make_points.py` con una fila mostró que los pasos de §3.2 no sirven para los parámetros molestos mal medidos:
+- σ_F(φ_c) = 1,04 rad, así que el punto lineal s ± 2σ_F·(−2H[s]) tiene una amplitud ≈ 4,3 veces la de la señal: no es una señal física;
+- σ_F(ln d) = 0,45, así que s(1 ∓ 0,9) cambia el SNR en un factor de 0,1 a 1,9;
+- 2σ_post(Δχ) = 1,52 saca los dos lados del soporte.
+
+Para un parámetro casi sin medir, σ_post es del orden de la anchura de su prior, y un paso de 2σ deja de ser local. Cambios:
+
+1. **Extrínsecos: transformaciones exactas con paso pequeño.**
+   - t_c: desplazamiento exacto s(t − δ) por FFT;
+   - φ_c: rotación exacta Re[(s + iH[s])·e^{2iδ}] = s·cos 2δ − H[s]·sin 2δ (derivada −2H[s] en δ = 0, la convención de la enmienda 2 de M16);
+   - ln d: s·e^{−δ};
+
+   con **δ = 0,1·σ_F(a)**, simétrico. Comprobación por fila: la diferencia finita de la señal coincide con la derivada analítica (−ds/dt, −2H[s], −s) con coseno ≥ 0,999 y cociente de normas en [0,99; 1,01].
+2. **q y Δχ: paso acotado por el soporte.** En cada lado, δ = mín(2σ_post(a); 0,9 × distancia al borde del soporte en esa dirección), con 𝓜, χ_eff y el otro parámetro fijos. Si la distancia es < 0,05·σ_post, ese lado no está disponible (`at_boundary`) y se usa la diferencia lateral. La diferencia centrada usa (s₊ − s₋)/(δ₊ − δ₋), válida con pasos asimétricos.
+3. **𝓜 y χ_eff** no cambian (±2σ_post de M16, validados por G-LIN).
+
+**Qué no afecta:** las referencias (I^red_X, u, b_T) usan las derivadas de la señal, y con pasos pequeños son más exactas. En la red y en las etapas, un paso pequeño en un parámetro al que la red debería ser casi invariante da una g_a pequeña y ruidosa. Eso solo entra en el término de penalización P_a g_a², que se informa por separado (§9).
+
+**Observación registrada (no cambia M17):** en la misma prueba, la señal central S15 (`net_signals`) y la central ROM de Fisher de M16 (`fisher_central_X`) tienen un coseno de 0,19 sin realinear (igual para t_c, φ_c y ln d). Las matrices de Fisher de M16 son invariantes a un desfase común de tiempo y fase de todas las derivadas, y M17 solo usa derivadas S15. **Diagnóstico (16-12, fila 400026):** el solape complejo (con la parte en cuadratura) es máximo en el desfase temporal 0, con |solape| = 0,999991 y fase 1,381 rad (cos 1,381 = 0,189). Es un **desfase de fase pura**, sin desplazamiento en tiempo. No afecta a la colocación de las ventanas de TEMP y COH de M16, ni a sus matrices de Fisher. El solape confirma además la equivalencia ROM–S15 de esa fila (1 − solape ≈ 9·10⁻⁶).
+
+**Enmienda 3 (16-12-2026, misma prueba con la fila 400026, antes de cualquier resultado de la red): derivadas locales para todos los parámetros.**
+
+La prueba mostró que, en las señales largas, incluso los pasos de ±2σ_post de 𝓜 y χ_eff (los puntos de M16) cambian la señal de forma no local. La distancia relativa |s_± − s_0|/|s_0| vale 1,0–1,3 para 𝓜±, 1,5 para χ_eff± y 1,9 para Δχ±, es decir, solapes de ~0,5 a negativos con la señal central. El motivo: σ_post es marginal (incluye la degeneración con q, t_c y φ_c) y es mucho mayor que la escala condicional. Mover 𝓜 en 2σ_post con el resto fijo desfasa cientos de ciclos.
+
+Consecuencias:
+- (s₊ − s₋)/(2δ) **no es la derivada local** de la señal: subestima ∂s, y con ella I^red_X, u y b_T.
+- La identidad de Stein (§4.1) necesita que el filtro efectivo w sea el mismo a lo largo del recorrido entre θ₋ y θ₊. Con señales que se descorrelacionan no lo es, porque w sigue a la señal. G-STEIN fallaría aunque todo fuera correcto.
+
+G-LIN de M16 (respuesta media de la red lineal entre 2σ y 4σ) sigue siendo cierta, pero no basta para esto.
+
+Cambios:
+1. **Todos los parámetros con paso local:** δ_a = 0,1·σ_post(a) para 𝓜, χ_eff, q y Δχ. En q y Δχ, cada lado se acota además por 0,9 × la distancia al borde del soporte, como en la enmienda 2. Los extrínsecos siguen con 0,1·σ_F(a) (enmienda 2). Estos 14 puntos (7 parámetros × ±) se usan en **todo** M17: derivadas de la señal, de la red y de las etapas.
+2. **Nueva comprobación G-FD17 (por fila, solo señal):** para 𝓜, χ_eff, q y Δχ, la derivada con δ y con δ/2 debe coincidir: coseno ≥ 0,999 y cociente de normas en [0,99; 1,01]. Si falla, el parámetro se trata como no disponible en esa fila y se informa. Puerta: ≥ 90 % de las filas pasan en 𝓜 y en χ_eff. Si no, parar.
+3. **Los puntos de M16 (±2σ_post de 𝓜 y χ_eff) se conservan solo para G-REP** (reproducir F_red de M16 con las mismas escalas). En total, 19 puntos por fila.
+4. **F_red, L_red, κ' y ρ²** se calculan con los pasos locales. Con ruido emparejado y una red diferenciable, el error relativo de g no depende de δ a primer orden, y lo controla G-PREC-B.
+
+**Enmienda 4 (22-12-2026, prueba con la fila 400026, antes de cualquier resultado): escala de los pasos = desviación típica condicional.**
+
+Con δ = 0,1·σ_post (enmienda 3), G-FD17 falla en los cuatro parámetros intrínsecos. Los cosenos son ≥ 0,999, pero los cocientes de normas |d_δ|/|d_δ/2| valen 0,963 (𝓜), 0,976 (χ_eff), 0,963 (q) y 0,990 (Δχ). Para una señal oscilante, la diferencia centrada de cos Φ(θ) se reduce en sin x/x, con x el cambio de fase. Un cociente de 0,963 corresponde a x ≈ 0,5 rad. La causa es la misma que en la enmienda 3: σ_post es marginal y en las señales largas es varias veces mayor que la escala condicional (en esta fila, I_cond/I_red ≈ 34 para 𝓜).
+
+**Regla nueva, para los 7 parámetros:** δ_a = 0,1·σ_cond(a), con σ_cond(a) = 1/√I′_aa. I′ = JᵀI_PE J es la Fisher F_PE de M16 (sin prior), llevada a las coordenadas θ′ con el jacobiano de §3.2. Así el paso es, por construcción, una décima de la escala a la que la señal cambia de forma apreciable con el resto fijo (|Δs| ≈ 0,1 en unidades de ruido), en cualquier fila. En q y Δχ, cada lado se acota además por el soporte, como en la enmienda 2. Los extrínsecos siguen siendo transformaciones exactas, ahora con δ = 0,1·σ_cond. G-FD17 y la comprobación analítica de los extrínsecos se mantienen con los mismos umbrales.
+
+**Enmienda 5 (22-12-2026, misma prueba, antes de cualquier resultado): modelo de Σ restringido a la banda.**
+
+G-SIGMA dio cocientes de 318 y 381 con el modelo circular sobre todas las frecuencias (§3.3). El diagnóstico con la fila de prueba muestra:
+1. **El ruido procesado es estacionario en el tiempo:** la varianza sin blanquear por dieciseisavos de la ventana está en [0,995; 1,012].
+2. **El fallo viene de la fuga espectral del borde de la ventana:** P_k abarca casi seis órdenes de magnitud (de 554 a 3·10⁸), y en las frecuencias fuera de banda el escalón del borde domina. Al blanquear se amplifica, se concentra en los extremos de la ventana (varianza blanqueada 1,58 / 0,49 / 0,49 / 1,56 por cuartos) y correlaciona las frecuencias. Por eso Var(⟨s, n⟩)/⟨s, s⟩ = 46.
+3. Comparación sobre tres vectores (s, Δ𝓜 s y Δχ_eff s):
+
+| modelo | cociente s / Δ𝓜 / Δχ_eff | ⟨s, s⟩ |
+|---|---|---|
+| todas las frecuencias, sin ventana (actual) | 46 / 51 / 76 | 513,7 |
+| **solo 30–1024 Hz, sin ventana** | **1,001 / 0,987 / 0,975** | **510,2** |
+| todas, con ventana Tukey 0,1 | 1,13 / 1,11 / 1,13 | 544,7 |
+| 30–1024 Hz con ventana Tukey 0,1 | 1,06 / 1,06 / 1,04 | 543,5 |
+
+**Regla nueva:** el producto interno, el blanqueado W, I^red_X, u, b_T y G-SIGMA usan solo las frecuencias 30 ≤ f ≤ 1024 Hz (la banda de la PE y del procesado), sin ventana, con P_k del bloque A.
+
+Justificación física: fuera de esa banda no hay información de la señal (el procesado la elimina), y P_k allí está dominado por la fuga. La restricción conserva más del 99 % de ⟨a, a⟩ en los tres vectores. Se elige la variante sin ventana porque no modifica la señal y es la única con los tres cocientes en [0,97; 1,00]. G-SIGMA se mantiene como puerta en la ejecución completa, con el mismo umbral; si falla, se aplica §6 sin más variantes.
+
+**Consecuencia para M16b, que se comprueba aquí:** E0b de M16 (≈ 1,00) se calculó con el modelo circular sobre todas las frecuencias. El fallo de G-SIGMA no implica que E0b esté mal: en esta fila, ⟨s, s⟩ apenas cambia entre los dos modelos (513,7 frente a 510,2), porque la forma cuadrática de la información pesa poco las frecuencias fuera de banda. Pero hay que confirmarlo. `m17_reference.py` recalcula por fila E0b con el modelo de banda (I_marg(F_X, banda)/I_marg(F_PE), con las derivadas, el conjunto de parámetros y el prior de M16) y se informa junto al resultado de M17. **Si la mediana se aleja de 1 en más de un 5 %, la conclusión de M16b de que el procesado no pierde información se revisa.**
+
+**Enmienda 6 (23-12-2026, prueba con la fila 400026, antes de cualquier resultado): derivadas intrínsecas desde el ROM de M16, alineado con la señal S15.**
+
+Con δ = 0,1·σ_cond (enmienda 4), las diferencias finitas de formas de onda S15 regeneradas no tienen sentido: G-FD17 da cosenos de 0,81, −0,13, −0,28 y 0,98, y cocientes de normas de 0,25 a 1,27. En esta fila σ_cond es muy pequeña (σ_post/σ_cond = 102 para 𝓜, 84 para χ_eff, 22 para q y 47 para Δχ), y con pasos tan pequeños domina el **ruido numérico del generador S15**. Ya se vio en M16 (Anexo A, «sin meseta»), y fue el motivo de adoptar rom_fd.
+- Con pasos grandes (0,1σ_post ≈ 10σ_cond en 𝓜), la diferencia S15 es no lineal (enmienda 4).
+- Con pasos pequeños, es ruido numérico.
+- No hay un intervalo de pasos que sirva para todas las filas.
+
+Los extrínsecos, que son transformaciones exactas de la señal, sí pasan con pasos pequeños (cosenos 1, normas 0,99999), lo que confirma que el problema es del generador.
+
+**Regla nueva:**
+1. **Derivadas intrínsecas** (ln 𝓜, q, s1, s2): se toman de M16, `fisher_dX` (SEOBNRv4_ROM derivado en frecuencia, rom_fd, validado por G-FD de M16 en el 100 % de las filas). Se pasan a θ′ con el jacobiano de la enmienda 4.
+2. **Alineado con la señal que ve la red:** por fila, el solape complejo (con la parte en cuadratura) entre la central S15 (`net_signals[0, full]`) y la central ROM (`fisher_central_X`) da un desfase temporal y una fase θ. Se exige desfase 0 y |solape| ≥ 0,9999. Las derivadas ROM se giran la misma fase, Re[(d + iH[d])·e^{iθ}] por detector, la misma rotación común que alinea los centrales. Si la fila no cumple el criterio, sus derivadas intrínsecas no están disponibles y se informa.
+3. **Comprobación por parámetro** (sustituye a G-FD17 de la enmienda 3): `fisher_dX` frente a `fisher_dX_half` de M16, con coseno ≥ 0,999 y cociente de normas en [0,99; 1,01]. Si falla, el parámetro no está disponible en esa fila. Puerta: ≥ 90 % de las filas pasan en 𝓜 y en χ_eff.
+4. **Puntos de entrada a la red** para los intrínsecos: lineales, s_S15 ± δ_a·∂_a s, con δ_a = 0,1·σ_cond(a). El error frente a la forma de onda exacta en θ ± δ es O(δ²), con un cambio de fase ~10⁻² rad. No se aplica el acotado por el soporte: son perturbaciones locales de la señal, no formas de onda del prior. Los extrínsecos siguen siendo transformaciones exactas con 0,1·σ_cond. mc2± y chi2± (M16) se mantienen para G-REP.
+
+**Consecuencias:** la señal de los puntos y la derivada de la referencia son la misma, ∂_a s. Así G-STEIN contrasta solo la gaussianidad y la implementación, y no mezcla errores del generador. El supuesto de equivalencia ROM–S15 ya estaba en M16 (§4.3, Lindblom ‖Δ‖ < 1), y el solape ≥ 0,9999 lo comprueba por fila. **Se exige además que el cociente de normas entre la central ROM girada y la S15 esté en [0,99; 1,01]** (amplitud; en la fila de prueba, 1,00012).
+
+**Enmienda 7 (23-12-2026, prueba con la fila 400026, antes de cualquier resultado de la red): corrección empírica de la referencia por G-SIGMA.**
+
+Con las derivadas buenas (enmienda 6), G-SIGMA da 1,001 para la señal s, pero 1,116 (𝓜) y 1,113 (χ_eff) para los vectores útiles u. Al intercambiar los bloques (P_k del bloque B, prueba con el A) da 1,111 y 1,082: el exceso es estable, no una fluctuación de esta fila. Subir el borde inferior de la banda lo reduce, pero no lo elimina, y cuesta mucha información:
+
+| banda | cociente 𝓜 (A→B / B→A) | \|u\|² 𝓜 | cociente χ_eff | \|u\|² χ_eff |
+|---|---|---|---|---|
+| 30–1024 Hz | 1,116 / 1,111 | 53,2 | 1,113 / 1,082 | 120,2 |
+| 35–1024 Hz | 1,044 / 1,079 | 38,1 (−28 %) | 1,066 / 1,037 | 113,5 |
+| 40–1024 Hz | 1,033 / 1,064 | 36,1 | 1,067 / 1,029 | 113,1 |
+
+Lectura (hipótesis): u concentra la información útil de 𝓜 en el inspiral temprano, a baja frecuencia cerca de 30 Hz. Allí P_k cae varios órdenes de magnitud en pocos hercios, y la fuga desde debajo de la banda correlaciona ligeramente los primeros bins, cosa que el modelo diagonal no recoge. Recortar la banda tiraría el 28 % de la información útil de 𝓜, que es justo la parte que importa en señales largas, y la PE usa 30 Hz. Se mantiene la banda de 30–1024 Hz.
+
+**Regla nueva.** El cociente G-SIGMA de cada fila y etiqueta, γ = Var(uᵀWn)/|u|², mide exactamente cuánto se equivoca el modelo **en la dirección relevante**. El filtro óptimo del modelo, t = Σ_eff⁻¹∂_e s, medido con el ruido real (bloque B), aporta una información
+
+$$I^{red}_{eff} = \frac{(I^{red}_X)^2}{I^{red}_X + (\gamma_e - 1)\,|u|^2}.$$
+
+Derivación: por la identidad de Woodbury, t = Σ⁻¹∂s_⊥. Entonces tᵀ∂_e s = I^red_X, la varianza de ruido del modelo es tᵀΣt = |u|², y el término de los parámetros molestos es Σ_a P_a (tᵀ∂_a s)² = βᵀP_N⁻¹β = I^red_X − |u|². Con la varianza real γ|u|² en lugar de |u|², sale la fórmula; solo la parte de los datos se corrige. Es la información que alcanza un filtro concreto con el ruido verdadero, y por tanto una **cota inferior** de la información marginal real; coincide con I^red_X si el modelo es exacto.
+- ρ² se calcula respecto a I^red_eff: ρ² = L_lin/I^red_eff. Si sale > 1, el filtro de la red supera al óptimo del modelo, y se informa como tal.
+- **G-SIGMA pasa a ser:** mediana de γ por etiqueta en [0,8; 1,25] y γ de la señal s en [0,9; 1,1]. El primer intervalo garantiza que la corrección es de primer orden; el segundo, que el modelo de banda es correcto donde no hay borde. Si falla, se aplica lo previsto en §6: sin veredictos de ρ² ni de O6.
+- Los tramos (b_T, n_T, c_T, a_T) usan el blanqueado del modelo y no se corrigen: son cocientes dentro de u, y sus umbrales (0,33 / 0,67) son mucho más anchos que un error del 10 %. Se informan γ por fila y una lectura de sensibilidad (veredictos de O6 con las filas de γ ≤ 1,15).

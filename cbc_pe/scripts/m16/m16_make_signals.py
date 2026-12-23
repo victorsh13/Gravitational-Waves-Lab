@@ -588,6 +588,16 @@ def points(r, sigma):
     return out
 
 
+def central_signal(r):
+    """S15 central of the row (the point "central" of points()): (hp, hc, align, Row.chain dict). Sets r.eps0, the
+    rounding residual that Row.match_rounding then imposes on every other intrinsic point."""
+    p = r.params
+    hp, hc, align = r.waveform(p.mass_1, p.mass_2, p.spin_1z, p.spin_2z)
+    central = r.chain(hp, hc)
+    r.eps0 = float(central["eps"].mean())
+    return hp, hc, align, central
+
+
 def process_row(r, rows_npz, pe, tau30):
     sigma = sigma_post(pe)
     n = g1.CONFIG.length
@@ -597,9 +607,7 @@ def process_row(r, rows_npz, pe, tau30):
     check_against_rows(r, rows_npz, psd8)
 
     pts = points(r, sigma)
-    hp, hc, align = r.waveform(*pts[0][1:5])
-    central = r.chain(hp, hc)
-    r.eps0 = float(central["eps"].mean())
+    hp, hc, align, central = central_signal(r)
     t_peak = mc.peak_time_index(central["L"])  # diagnostic only
     t_arrival_s, anchor = r.arrival()
     applicable = np.array([mc.condition_applicable(c, tau30) for c in mc.NON_COH_CONDITIONS])
@@ -698,6 +706,47 @@ def read_rows_file(path):
     return out
 
 
+def setup_g3(args, mode="m16_make_signals"):
+    """Fixed G3 setup, as m13_13_build_g3t / m13_11_build_rom_rows (no version override): g6.setup(args).
+
+    Sets args.config, args.manifest, args.allow_version_mismatch and args.mode (only recorded by g6 attrs_for);
+    args.data_root is read by g6.setup."""
+    args.config, args.manifest, args.allow_version_mismatch = m11.DEFAULT_CONFIG, None, False
+    args.mode = mode
+    out = g6.setup(args)
+    require(abs(g1.CONFIG.delta_t - 1.0 / mc.FS) < 1e-12 and g1.CONFIG.length == mc.N_SAMPLES,
+            "Sampling differs from the G3 one")
+    require(m11.CLICK_F_LOWER == g3t.S15_F_LOWER and m11.CLICK_TAPER_END_HZ == g3t.S15_TAPER_END_HZ,
+            "S15 band not set")
+    return out
+
+
+def row_contexts(frame, psd_files):
+    """(index, row, long_strains, psd_cache, injector) per row of frame, grouped by block_id (sorted).
+
+    long_strains are read for the first row of each block of frame, and psd_cache and injector are shared by the
+    rows of a block: a row is rebuilt as in M16 only if frame holds the same rows (same --rows-file)."""
+    for _, block_rows in frame.groupby("block_id", sort=True):
+        long_strains = read_psd_intervals(block_rows.iloc[0], psd_files)
+        psd_cache = {}
+        # inject/build_zero_strain never draw from rng; it is set only to make that explicit.
+        injector = g1.SignalInjector(config=g1.CONFIG, rng=np.random.default_rng(0))
+        for index, row in block_rows.iterrows():
+            yield index, row, long_strains, psd_cache, injector
+
+
+def build_row(index, row, long_strains, psd_cache, injector):
+    """Row of one manifest row: g6.RowCapture + m11.capture_row, checking the waveform kwargs of A. r.eps0 is
+    still None: central_signal(r) sets it."""
+    with g6.RowCapture(keep_noise=False):
+        _, meta, cap, opt_args = m11.capture_row(row, long_strains=long_strains, psd_cache=psd_cache)
+    for key, val in (("mass1", cap.params.mass_1), ("mass2", cap.params.mass_2),
+                     ("spin1z", cap.params.spin_1z), ("spin2z", cap.params.spin_2z)):
+        require(key in opt_args and float(opt_args[key]) == float(val),
+                f"Row {index}: waveform kwarg {key} differs from the parameters")
+    return Row(index, row, cap, meta, opt_args, injector)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--rows-dir", type=Path, required=True, help="rom_rows_<UTC> of m13_11_build_rom_rows")
@@ -713,14 +762,7 @@ def main():
     missing = [str(p) for p in list(rows_npz_paths.values()) + list(pe_paths.values()) if not p.exists()]
     require(not missing, f"Missing inputs: {missing}")
 
-    # Fixed G3 setup, as m13_13_build_g3t / m13_11_build_rom_rows (no version override).
-    args.config, args.manifest, args.allow_version_mismatch = m11.DEFAULT_CONFIG, None, False
-    args.mode = "m16_make_signals"  # only recorded by g6 attrs_for
-    root, spec_g1, df, trainio, _, attrs_for = g6.setup(args)
-    require(abs(g1.CONFIG.delta_t - 1.0 / mc.FS) < 1e-12 and g1.CONFIG.length == mc.N_SAMPLES,
-            "Sampling differs from the G3 one")
-    require(m11.CLICK_F_LOWER == g3t.S15_F_LOWER and m11.CLICK_TAPER_END_HZ == g3t.S15_TAPER_END_HZ,
-            "S15 band not set")
+    root, spec_g1, df, trainio, _, attrs_for = setup_g3(args)
     for i in row_ids:
         require(str(df.loc[i, "split"]) == "val", f"Row {i} is not a val row")
 
@@ -746,49 +788,38 @@ def main():
     # PSD key of each row, as g6 (psd_key = str(block_id)); read by m16_make_noise.
     psd_keys = frame.block_id.astype(str)
     t_all = time.perf_counter()
-    for _, block_rows in frame.groupby("block_id", sort=True):
-        long_strains = read_psd_intervals(block_rows.iloc[0], psd_files)
-        psd_cache = {}
-        # inject/build_zero_strain never draw from rng; it is set only to make that explicit.
-        injector = g1.SignalInjector(config=g1.CONFIG, rng=np.random.default_rng(0))
-        for index, row in block_rows.iterrows():
-            t0 = time.perf_counter()
-            try:
-                with g6.RowCapture(keep_noise=False):
-                    _, meta, cap, opt_args = m11.capture_row(row, long_strains=long_strains, psd_cache=psd_cache)
-                for key, val in (("mass1", cap.params.mass_1), ("mass2", cap.params.mass_2),
-                                 ("spin1z", cap.params.spin_1z), ("spin2z", cap.params.spin_2z)):
-                    require(key in opt_args and float(opt_args[key]) == float(val),
-                            f"Row {index}: waveform kwarg {key} differs from the parameters")
-                r = Row(index, row, cap, meta, opt_args, injector)
-                tau30 = mc.tau30_newtonian(float(row["chirp_mass"]))
-                rows_npz, pe = load_npz(rows_npz_paths[int(index)]), load_npz(pe_paths[int(index)])
-                mc_true = chirp_mass(cap.params.mass_1, cap.params.mass_2)
-                if "truth_mchirp" in pe:
-                    require(np.isclose(pe["truth_mchirp"].item(), mc_true, rtol=1e-9),
-                            f"Row {index}: truth_mchirp of the PE differs from the rebuilt chirp mass")
-                arrays, summary = process_row(r, rows_npz, pe, tau30)
-                inputs = {"rows_npz": sha256_bytes(rows_npz_paths[int(index)]),
-                          "pe_npz": sha256_bytes(pe_paths[int(index)])}
-                arrays.update(library_versions_json=json.dumps(versions, sort_keys=True),
-                              input_sha256_json=json.dumps(inputs, sort_keys=True),
-                              psd_key=np.array(psd_keys.loc[index]))
-                out = args.out_dir / f"row_{int(index):06d}.npz"
-                with out.open("xb") as f:
-                    np.savez_compressed(f, **arrays)
-                dt_row = time.perf_counter() - t0
-                summary.update(time_s=dt_row, input_sha256=inputs, file=out.name, psd_key=str(psd_keys.loc[index]))
-                records.append(summary)
-                log(f"row {index}: {dt_row:.1f} s; tau30 {tau30:.3f} s; points {int(arrays['point_available'].sum())}"
-                    f"/{len(POINT_NAMES)}; t_arrival {arrays['t_arrival_idx'].tolist()} (t_peak {arrays['t_peak_idx'].tolist()}); G-COH median dSNR "
-                    f"{np.round(arrays['gcoh_snr_rel_change_median'], 4).tolist()}, |STFT| "
-                    f"{np.round(arrays['gcoh_stft_rel_l2_median'], 4).tolist()}; phi_c orthogonality X "
-                    f"{summary['fisher_phic_orthogonality_X']:.2e}, PE {summary['fisher_phic_orthogonality_PE']:.2e}; "
-                    f"fisher {summary['fisher_scheme']}")
-            except Exception as exc:
-                failures.append(dict(row_index=int(index), error=f"{type(exc).__name__}: {exc}",
-                                     traceback=traceback.format_exc()))
-                log(f"row {index} EXCLUDED after {time.perf_counter() - t0:.1f} s: {type(exc).__name__}: {exc}")
+    for index, row, long_strains, psd_cache, injector in row_contexts(frame, psd_files):
+        t0 = time.perf_counter()
+        try:
+            r = build_row(index, row, long_strains, psd_cache, injector)
+            tau30 = mc.tau30_newtonian(float(row["chirp_mass"]))
+            rows_npz, pe = load_npz(rows_npz_paths[int(index)]), load_npz(pe_paths[int(index)])
+            mc_true = chirp_mass(r.params.mass_1, r.params.mass_2)
+            if "truth_mchirp" in pe:
+                require(np.isclose(pe["truth_mchirp"].item(), mc_true, rtol=1e-9),
+                        f"Row {index}: truth_mchirp of the PE differs from the rebuilt chirp mass")
+            arrays, summary = process_row(r, rows_npz, pe, tau30)
+            inputs = {"rows_npz": sha256_bytes(rows_npz_paths[int(index)]),
+                      "pe_npz": sha256_bytes(pe_paths[int(index)])}
+            arrays.update(library_versions_json=json.dumps(versions, sort_keys=True),
+                          input_sha256_json=json.dumps(inputs, sort_keys=True),
+                          psd_key=np.array(psd_keys.loc[index]))
+            out = args.out_dir / f"row_{int(index):06d}.npz"
+            with out.open("xb") as f:
+                np.savez_compressed(f, **arrays)
+            dt_row = time.perf_counter() - t0
+            summary.update(time_s=dt_row, input_sha256=inputs, file=out.name, psd_key=str(psd_keys.loc[index]))
+            records.append(summary)
+            log(f"row {index}: {dt_row:.1f} s; tau30 {tau30:.3f} s; points {int(arrays['point_available'].sum())}"
+                f"/{len(POINT_NAMES)}; t_arrival {arrays['t_arrival_idx'].tolist()} (t_peak {arrays['t_peak_idx'].tolist()}); G-COH median dSNR "
+                f"{np.round(arrays['gcoh_snr_rel_change_median'], 4).tolist()}, |STFT| "
+                f"{np.round(arrays['gcoh_stft_rel_l2_median'], 4).tolist()}; phi_c orthogonality X "
+                f"{summary['fisher_phic_orthogonality_X']:.2e}, PE {summary['fisher_phic_orthogonality_PE']:.2e}; "
+                f"fisher {summary['fisher_scheme']}")
+        except Exception as exc:
+            failures.append(dict(row_index=int(index), error=f"{type(exc).__name__}: {exc}",
+                                 traceback=traceback.format_exc()))
+            log(f"row {index} EXCLUDED after {time.perf_counter() - t0:.1f} s: {type(exc).__name__}: {exc}")
 
     provenance = {k: (v if isinstance(v, (str, int, float, bool)) else str(v))
                   for k, v in attrs_for(len(row_ids), {"selection_policy": "m16_rows_file"}).items()}
