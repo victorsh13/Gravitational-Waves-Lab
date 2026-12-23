@@ -509,3 +509,28 @@ Derivación: por la identidad de Woodbury, t = Σ⁻¹∂s_⊥. Entonces tᵀ∂
 - ρ² se calcula respecto a I^red_eff: ρ² = L_lin/I^red_eff. Si sale > 1, el filtro de la red supera al óptimo del modelo, y se informa como tal.
 - **G-SIGMA pasa a ser:** mediana de γ por etiqueta en [0,8; 1,25] y γ de la señal s en [0,9; 1,1]. El primer intervalo garantiza que la corrección es de primer orden; el segundo, que el modelo de banda es correcto donde no hay borde. Si falla, se aplica lo previsto en §6: sin veredictos de ρ² ni de O6.
 - Los tramos (b_T, n_T, c_T, a_T) usan el blanqueado del modelo y no se corrigen: son cocientes dentro de u, y sus umbrales (0,33 / 0,67) son mucho más anchos que un error del 10 %. Se informan γ por fila y una lectura de sensibilidad (veredictos de O6 con las filas de γ ≤ 1,15).
+
+**Por qué la corrección basta (aclaración del 23-12, antes de cualquier resultado de la red).** Sea Σ_verdadera = Σ_modelo + ΔΣ. A primer orden, I_verd ≈ I^red_X − tᵀΔΣt, y G-SIGMA mide exactamente tᵀΔΣt = (γ − 1)|u|². Desarrollando la fórmula, I^red_eff ≈ I^red_X − (γ − 1)|u|² + O((γ − 1)²). Así que I^red_eff coincide con la información verdadera a primer orden, y siempre I^red_eff ≤ I_verd (la alcanza un filtro concreto). El error residual es de segundo orden: ≈ 0,6 % en la fila de prueba y de unos pocos % como mucho con γ ≤ 1,25. Un modelo completo de la covarianza (Toeplitz, o covarianza empírica en el borde de baja frecuencia) cambiaría la referencia en ese orden, con decisiones de método nuevas. No se adopta.
+
+**Enmienda 8 (23-12-2026, con el notebook escrito y antes de ninguna salida de la red): estimador de E7/E8, su validación y detalles del análisis.**
+
+1. **Estimador de §5.2 (fórmula fijada).**
+   - Fisher lineal de los 7 parámetros en la etapa: Σ̂ con las realizaciones centrales j < 512 y pendientes ĝ con j ≥ 512 (independientes).
+   - F_ab = c·ĝ_aᵀΣ̂⁻¹ĝ_b − c·tr(Σ̂⁻¹Ĉ_ab)/n_B, con c = (n_A − D − 2)/(n_A − 1) y Ĉ_ab la covarianza de las diferencias emparejadas de a y b.
+   - Las direcciones sin varianza se eliminan (D = rango). Si F tiene autovalores negativos, se proyecta a semidefinida positiva y se marca la fila.
+   - La información marginal de e se calcula con el prior P_N (enmienda 1).
+2. **Validación por simulación** (gaussiana, información marginal conocida, 200 repeticiones, n_A = n_B = 512):
+   - La corrección deja F sin sesgo en todos los casos (sesgo de F_ee entre −1,8 % y +0,4 %).
+   - La información **marginal** tiene un sesgo negativo, que crece con f (el ruido relativo de las pendientes estimadas):
+
+     | D | f = 0 | 0,03 | 0,1 | 0,3 |
+     |---|---|---|---|---|
+     | 128 (E7) | −0,97 ± 0,49 % | −2,6 % | −1,9 % | −7,1 % |
+     | 64 (E8) | −1,84 ± 0,44 % | −1,9 % | −3,8 % | −9,4 % |
+
+   - **Criterio:** |sesgo| < 3 % con f = 0, que pasa. f_max (el mayor f de la rejilla con |sesgo| < 3 % en él y en todos los menores) vale **0,1 para E7 y 0,03 para E8**.
+3. **Regla vinculante:** cada comparación de O8 exige que la f real (mediana sobre filas, contando como f infinita las filas con F_ee ≤ 0) de las etapas que usa no supere su f_max. E8 frente a L_red exige solo la de E8; E7 frente a E8 exige las dos. Si no, esa comparación es «no concluyente (estimador)». El sesgo residual es negativo, así que favorece «sin pérdida en la cabeza»; por eso el límite es estricto.
+4. **IC de O8 al 99,17 %** (§7.4 no lo fijaba).
+5. **G-POT y G-CTRL** comprueban la potencia de los lectores: bloquean O7, pero no O8, que tiene su propia validación (puntos 2–3).
+6. **Puerta G-ROM** (nombre de la regla de la enmienda 6 en el análisis): ≥ 90 % de las filas válidas con mc± y chi± disponibles. Si no se cumple: parar. Cumplida con los puntos (51/55).
+7. **Tramos:** la identidad exacta es w̃ᵀu = wᵀΠ∂s_⊥, con Π el proyector sobre la banda (la parte de w fuera de banda no recoge señal). Con w̃ = irfft(√(P_k/N)·rfft(w)) en la banda, el notebook verifica las identidades con una Σ densa pequeña (errores ≤ 2·10⁻¹⁴) y en cada fila.
